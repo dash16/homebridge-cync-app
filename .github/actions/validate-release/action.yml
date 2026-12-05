@@ -1,0 +1,43 @@
+name: Validate npm release
+description: Validate, build, test and inspect an unpublished release without registry writes
+outputs:
+  tag:
+    description: Validated npm distribution tag
+    value: ${{ steps.metadata.outputs.tag }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v6
+      with:
+        node-version: '24'
+        package-manager-cache: false
+    # Do not set registry-url: setup-node would create token-based auth config.
+    - name: Verify npm CLI
+      shell: bash
+      run: |
+        node --input-type=module -e 'const [major, minor, patch] = process.argv[1].split(".").map(Number); if (!(major > 11 || (major === 11 && (minor > 5 || (minor === 5 && patch >= 1))))) process.exit(1)' "$(npm --version)"
+    - name: Validate release metadata and report source
+      id: metadata
+      shell: bash
+      run: node .github/scripts/validate-release.mjs metadata
+    - name: Check version availability
+      shell: bash
+      run: node .github/scripts/validate-release.mjs available
+    - name: Install dependencies
+      shell: bash
+      run: npm ci
+    - name: Lint
+      shell: bash
+      run: npm run lint
+    - name: Build
+      shell: bash
+      run: npm run build
+    - name: Full automated test suite
+      shell: bash
+      run: npm test
+    - name: Inspect package contents
+      shell: bash
+      run: node .github/scripts/validate-release.mjs pack
+    - name: Recheck version immediately before publishing
+      shell: bash
+      run: node .github/scripts/validate-release.mjs available

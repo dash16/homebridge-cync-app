@@ -1,0 +1,50 @@
+name: Publish to npm
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish to npm (leave unchecked for validation only)
+        type: boolean
+        default: false
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-publishing
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    if: github.repository == 'dash16/homebridge-cync-app' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/validate-release
+
+  publish:
+    needs: validate
+    if: inputs.publish && github.repository == 'dash16/homebridge-cync-app' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      # Rebuild and validate the same dispatch SHA on a fresh runner.
+      - uses: ./.github/actions/validate-release
+        id: release
+      - name: Publish with OIDC
+        env:
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: npm publish --tag "$RELEASE_TAG" --registry=https://registry.npmjs.org
+      - name: Report publication
+        run: echo 'Publication completed using npm Trusted Publishing; verify the registry and provenance as documented in docs/publishing.md.' >> "$GITHUB_STEP_SUMMARY"

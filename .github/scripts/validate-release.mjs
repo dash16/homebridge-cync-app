@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import process from 'node:process';
 import console from 'node:console';
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, mkdirSync, renameSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 const { fetch, AbortSignal } = globalThis;
@@ -13,6 +13,7 @@ export function validateMetadata(pkg) {
 	assert.equal(pkg.repository?.type, 'git');
 	assert.equal(pkg.repository?.url, 'https://github.com/dash16/homebridge-cync-app.git', 'Unexpected repository');
 	assert.equal(pkg.main, 'dist/index.js');
+	assert.equal(pkg.tag, undefined, 'Package must not override the distribution tag');
 	assert.equal(pkg.publishConfig, undefined, 'Review publishConfig before enabling it');
 	const number = '(0|[1-9][0-9]*)';
 	assert.equal(pkg.version, pkg.version.trim(), 'Version must not contain whitespace');
@@ -59,6 +60,11 @@ async function main() {
 		if (process.env.GITHUB_OUTPUT) {
 			appendFileSync(process.env.GITHUB_OUTPUT, `tag=${tag}\n`);
 		}
+		if (process.env.PUBLISH_ENABLED === 'true') {
+			assert.equal(process.env.EXPECTED_VERSION, pkg.version, 'Expected version differs from candidate');
+			assert.match(process.env.EXPECTED_SHA, /^[0-9a-f]{40}$/, 'Expected full source SHA');
+			assert.equal(process.env.EXPECTED_SHA, process.env.GITHUB_SHA, 'Expected SHA differs from dispatch');
+		}
 		const sha = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
 		const summary = [
 			`Package: ${pkg.name}`, `Version: ${pkg.version}`, `Distribution tag: ${tag}`, `Source commit: ${sha}`,
@@ -75,12 +81,15 @@ async function main() {
 		break;
 	}
 	case 'pack': {
-		// npm publish --dry-run also exercises the existing prepublishOnly hook.
-		execFileSync('npm', ['publish', '--dry-run', '--tag', tag, '--registry=https://registry.npmjs.org'], { stdio: 'inherit' });
-		const packed = execFileSync('npm', ['pack', '--dry-run', '--json'], { encoding: 'utf8' });
+		// npm pack does not run prepublishOnly: preserve it explicitly before packing.
+		execFileSync('npm', ['run', 'prepublishOnly'], { stdio: 'inherit' });
+		assert(process.env.RELEASE_DIR, 'RELEASE_DIR must be outside the checkout');
+		mkdirSync(process.env.RELEASE_DIR, { recursive: true });
+		const packed = execFileSync('npm', ['pack', '--json', '--pack-destination', process.env.RELEASE_DIR], { encoding: 'utf8' });
 		const pack = JSON.parse(packed);
 		validatePack(pack, pkg);
-		console.log(JSON.stringify(pack, null, '\t'));
+		renameSync(`${process.env.RELEASE_DIR}/${pack[0].filename}`, `${process.env.RELEASE_DIR}/package.tgz`);
+		execFileSync('python3', ['.github/scripts/prepare-artifact.py'], { stdio: 'inherit' });
 		break;
 	}
 	default: throw new Error('Expected metadata, available or pack');

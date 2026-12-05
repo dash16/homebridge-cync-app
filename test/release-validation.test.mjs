@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import process from 'node:process';
 import test from 'node:test';
 import { URL } from 'node:url';
 import { readFileSync } from 'node:fs';
@@ -17,7 +19,7 @@ test('release tags accept stable and numbered beta versions only', () => {
 
 test('release rejects unexpected package identity and publishing overrides', () => {
 	for (const change of [
-		{ name: 'wrong' }, { private: true },
+		{ name: 'wrong' }, { private: true }, { tag: 'latest' },
 		{ repository: { type: 'git', url: 'https://github.com/other/repo.git' } }, { publishConfig: { tag: 'latest' } },
 	]) {
 		assert.throws(() => validateMetadata({ ...pkg, ...change }));
@@ -47,9 +49,25 @@ test('registry checks fail closed for duplicates, HTTP errors, bad metadata and 
 	await assert.rejects(checkAvailability(pkg, response({ name: pkg.name })));
 	await assert.rejects(checkAvailability(pkg, response({ name: 'wrong', versions: {} })));
 	await assert.rejects(checkAvailability(pkg, async () => {
-		throw new Error('network failed'); 
+		throw new Error('network failed');
 	}));
 	await assert.rejects(checkAvailability(pkg, async () => ({ ok: true, json: async () => {
-		throw new Error('invalid JSON'); 
+		throw new Error('invalid JSON');
 	} })));
+});
+
+test('artifact verification rejects corruption, substitution and unsafe tar entries', () => {
+	execFileSync('python3', ['.github/scripts/test-release-artifact.py'], { stdio: 'pipe' });
+});
+
+test('publication selection rejects missing or mismatched version and source SHA', () => {
+	const baseEnv = { ...process.env, PUBLISH_ENABLED: 'true', GITHUB_SHA: 'a'.repeat(40),
+		EXPECTED_SHA: 'a'.repeat(40), EXPECTED_VERSION: pkg.version };
+	const run = changes => execFileSync(process.execPath, ['.github/scripts/validate-release.mjs', 'metadata'],
+		{ env: { ...baseEnv, ...changes }, stdio: 'pipe' });
+	run({});
+	for (const changes of [{ EXPECTED_VERSION: '' }, { EXPECTED_VERSION: '9.9.9' }, { EXPECTED_SHA: '' },
+		{ EXPECTED_SHA: 'a'.repeat(7) }, { EXPECTED_SHA: 'b'.repeat(40) }]) {
+		assert.throws(() => run(changes));
+	}
 });

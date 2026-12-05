@@ -8,6 +8,14 @@ on:
         type: boolean
         default: false
         required: true
+      expected_version:
+        description: Exact package version (required when publishing)
+        type: string
+        required: false
+      expected_sha:
+        description: Full 40-character source commit SHA (required when publishing)
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -16,35 +24,205 @@ concurrency:
   group: npm-publishing
   cancel-in-progress: false
 
+env:
+  NPM_CONFIG_REGISTRY: https://registry.npmjs.org
+
 jobs:
   validate:
-    if: github.repository == 'dash16/homebridge-cync-app' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    if: github.repository == 'dash16/homebridge-cync-app' && github.ref == 'refs/heads/main' && github.event.repository.default_branch == 'main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      sha256: ${{ steps.package.outputs.sha256 }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: ./.github/actions/validate-release
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Select reviewed npm CLI
+        run: npm install --global npm@11.19.0 --ignore-scripts --no-audit --no-fund
+      - name: Validate release selection before dependency execution
+        env:
+          PUBLISH_ENABLED: ${{ inputs.publish }}
+          EXPECTED_VERSION: ${{ inputs.expected_version }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: node .github/scripts/validate-release.mjs metadata
+      - name: Check version availability
+        run: node .github/scripts/validate-release.mjs available
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - run: npm test
+      - name: Prepare, create and inspect actual package
+        id: package
+        env:
+          RELEASE_DIR: ${{ runner.temp }}/validated-release
+        run: node .github/scripts/validate-release.mjs pack
+      - name: Upload immutable validated release
+        id: upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: npm-release-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/validated-release/package.tgz
+            ${{ runner.temp }}/validated-release/release.json
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: false
 
   publish:
     needs: validate
-    if: inputs.publish && github.repository == 'dash16/homebridge-cync-app' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    if: inputs.publish && github.repository == 'dash16/homebridge-cync-app' && github.ref == 'refs/heads/main' && github.event.repository.default_branch == 'main'
+    environment: npm-publish
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
       id-token: write
+    defaults:
+      run:
+        shell: bash
+        working-directory: /tmp
+    env:
+      EXPECTED_VERSION: ${{ inputs.expected_version }}
+      EXPECTED_SHA: ${{ inputs.expected_sha }}
+      EXPECTED_SHA256: ${{ needs.validate.outputs.sha256 }}
+      EXPECTED_RUN_ID: ${{ github.run_id }}
+      EXPECTED_RUN_ATTEMPT: ${{ github.run_attempt }}
+      NPM_CONFIG_IGNORE_SCRIPTS: 'true'
+      NPM_CONFIG_USERCONFIG: /dev/null
     steps:
-      - uses: actions/checkout@v6
+      # No checkout, application dependencies, lifecycle scripts or builds here.
+      - name: Set isolated artifact location
+        run: |
+          echo "RELEASE_DIR=$RUNNER_TEMP/validated-release" >> "$GITHUB_ENV"
+          : > "$RUNNER_TEMP/npm-publish-global.npmrc"
+          echo "NPM_CONFIG_GLOBALCONFIG=$RUNNER_TEMP/npm-publish-global.npmrc" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          persist-credentials: false
-      # Rebuild and validate the same dispatch SHA on a fresh runner.
-      - uses: ./.github/actions/validate-release
-        id: release
-      - name: Publish with OIDC
+          node-version: '24'
+          package-manager-cache: false
+      - name: Select reviewed npm CLI (tooling only; scripts disabled)
+        run: npm install --global npm@11.19.0 --ignore-scripts --no-audit --no-fund
+      - name: Require immutable artifact ID and exact authorized commit
         env:
-          RELEASE_TAG: ${{ steps.release.outputs.tag }}
-        run: npm publish --tag "$RELEASE_TAG" --registry=https://registry.npmjs.org
-      - name: Report publication
-        run: echo 'Publication completed using npm Trusted Publishing; verify the registry and provenance as documented in docs/publishing.md.' >> "$GITHUB_STEP_SUMMARY"
+          ARTIFACT_ID: ${{ needs.validate.outputs.artifact_id }}
+        run: |
+          test -n "$ARTIFACT_ID"
+          test "$EXPECTED_SHA" = "$GITHUB_SHA"
+          test "$(npm --version)" = '11.19.0'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          artifact-ids: ${{ needs.validate.outputs.artifact_id }}
+          path: ${{ runner.temp }}/validated-release
+          merge-multiple: true
+      - name: Verify artifact bytes, contents and authorized identity
+        id: verified
+        run: |
+          python3 - <<'PY'
+          """Standard-library-only release verifier; mirrored inline in publish.yml."""
+          import hashlib
+          import json
+          import os
+          from pathlib import Path, PurePosixPath
+          import re
+          import tarfile
+
+
+          def require(condition, message):
+              if not condition:
+                  raise ValueError(message)
+
+
+          def inspect_tar(path):
+              require(path.is_file() and not path.is_symlink(), 'Missing or linked tarball')
+              require(path.stat().st_size <= 50 * 1024 * 1024, 'Oversized tarball')
+              files = []
+              package = None
+              with tarfile.open(path, 'r:gz') as archive:
+                  members = archive.getmembers()
+                  require(len(members) <= 10000, 'Too many tar entries')
+                  require(sum(m.size for m in members) <= 100 * 1024 * 1024, 'Oversized package')
+                  for member in members:
+                      parts = PurePosixPath(member.name).parts
+                      require(member.isfile() and len(parts) > 1 and parts[0] == 'package', 'Unexpected tar entry')
+                      require(member.name == '/'.join(parts) and '..' not in parts and '\\' not in member.name, 'Unsafe tar path')
+                      relative = '/'.join(parts[1:])
+                      require(not re.search(r'(^|/)(\.env(?:\..*)?|\.npmrc|\.git|node_modules|.*\.(?:pem|key|tgz))(/|$)', relative, re.I), 'Unsafe package content')
+                      require(not member.mode & 0o7000, 'Unsafe tar permissions')
+                      data = archive.extractfile(member).read()
+                      files.append({'path': relative, 'size': len(data), 'sha256': hashlib.sha256(data).hexdigest()})
+                      if relative == 'package.json':
+                          package = json.loads(data)
+              paths = [f['path'] for f in files]
+              require(len(paths) == len(set(paths)), 'Duplicate tar entry')
+              for required in ['package.json', 'dist/index.js', 'config.schema.json', 'homebridge-ui/server.js', 'homebridge-ui/public/index.html', 'README.md', 'LICENSE']:
+                  require(required in paths, 'Missing required file: ' + required)
+              require(package['name'] == 'homebridge-cync-app' and package['private'] is False, 'Unexpected package identity')
+              require(package['repository'] == {'type': 'git', 'url': 'https://github.com/dash16/homebridge-cync-app.git'}, 'Unexpected repository')
+              require(package['main'] == 'dist/index.js' and 'publishConfig' not in package and 'tag' not in package, 'Unexpected publishing configuration')
+              require(re.fullmatch(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-beta\.(0|[1-9][0-9]*))?', package['version']), 'Unsupported version')
+              return package, sorted(files, key=lambda f: f['path'])
+
+
+          def verify():
+              root = Path(os.environ['RELEASE_DIR'])
+              require(root.is_dir() and not root.is_symlink(), 'Missing artifact directory')
+              require(sorted(p.name for p in root.iterdir()) == ['package.tgz', 'release.json'], 'Unexpected artifact contents')
+              require(not (root / 'release.json').is_symlink(), 'Linked metadata')
+              metadata = json.loads((root / 'release.json').read_text())
+              sha = os.environ['EXPECTED_SHA']
+              version = os.environ['EXPECTED_VERSION']
+              require(re.fullmatch('[0-9a-f]{40}', sha), 'Expected full source SHA')
+              tag = 'beta' if '-beta.' in version else 'latest'
+              expected = {
+                  'name': 'homebridge-cync-app', 'version': version, 'tag': tag,
+                  'sha': sha, 'run_id': os.environ['EXPECTED_RUN_ID'],
+                  'run_attempt': os.environ['EXPECTED_RUN_ATTEMPT'],
+                  'sha256': os.environ['EXPECTED_SHA256'],
+              }
+              require(set(metadata) == set(expected) | {'files'}, 'Unexpected metadata fields')
+              for key, value in expected.items():
+                  require(metadata[key] == value, 'Metadata mismatch: ' + key)
+              digest = hashlib.sha256((root / 'package.tgz').read_bytes()).hexdigest()
+              require(digest == expected['sha256'], 'Tarball checksum mismatch')
+              package, files = inspect_tar(root / 'package.tgz')
+              require(package['version'] == version and package['name'] == expected['name'], 'Tarball identity mismatch')
+              require(metadata['files'] == files, 'Package contents mismatch')
+              print(json.dumps(metadata, indent=2))
+              if os.environ.get('GITHUB_OUTPUT'):
+                  with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+                      output.write('tag=' + tag + '\n')
+
+
+          if __name__ == '__main__':
+              verify()
+          PY
+      - name: Check duplicate version immediately before publication
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import urllib.request
+          request = urllib.request.Request('https://registry.npmjs.org/homebridge-cync-app', headers={'Accept': 'application/json'})
+          with urllib.request.urlopen(request, timeout=30) as response:
+              metadata = json.load(response)
+          if metadata.get('name') != 'homebridge-cync-app' or not isinstance(metadata.get('versions'), dict):
+              raise ValueError('Invalid registry metadata')
+          if os.environ['EXPECTED_VERSION'] in metadata['versions']:
+              raise ValueError('Version is already published')
+          PY
+      - name: Publish the exact validated tarball with OIDC
+        env:
+          RELEASE_TAG: ${{ steps.verified.outputs.tag }}
+        run: |
+          npm publish "$RELEASE_DIR/package.tgz" --tag "$RELEASE_TAG" --ignore-scripts --registry=https://registry.npmjs.org
+          {
+            echo "Published homebridge-cync-app@$EXPECTED_VERSION with tag $RELEASE_TAG"
+            echo "Source commit: $EXPECTED_SHA"
+            echo "Tarball SHA-256: $EXPECTED_SHA256"
+          } >> "$GITHUB_STEP_SUMMARY"

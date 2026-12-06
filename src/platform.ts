@@ -895,6 +895,14 @@ export class CyncAppPlatform implements DynamicPlatformPlugin {
 			}
 			// Discovery replaces guards for supported controls. Any cached
 			// accessory absent from discovery must remain unavailable.
+			const accountUserId = this.client.getSessionSnapshot()?.userId;
+			for (const accessory of this.accessories) {
+				if (accessory.context.cyncAccountUserId !== accountUserId) {
+					// Preserve HAP UUIDs and user configuration, but discard prior account state.
+					delete accessory.context.cync;
+				}
+				accessory.context.cyncAccountUserId = accountUserId;
+			}
 			this.discoverDevices(cloudConfig);
 
 		} catch (err) {

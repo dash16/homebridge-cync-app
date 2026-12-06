@@ -249,11 +249,17 @@ homebridge.addEventListener('ready', async () => {
 		}
 	}
 
+	let discoveryGeneration = 0;
 	async function loadDevices() {
+		const generation = ++discoveryGeneration;
+		const email = emailInput.value.trim();
 		refreshDevicesBtn.disabled = true;
 		deviceShowsStatusEl.textContent = 'Loading compatible devices…';
 		try {
-			const response = await homebridge.request('/devices');
+			const response = await homebridge.request('/devices', { email });
+			if (generation !== discoveryGeneration || email !== emailInput.value.trim()) {
+				return;
+			}
 			if (!response?.ok) {
 				throw new Error(response?.error || 'Unable to load Cync devices.');
 			}
@@ -283,6 +289,9 @@ homebridge.addEventListener('ready', async () => {
 			}
 			renderDevices(response.devices || []);
 		} catch (error) {
+			if (generation !== discoveryGeneration || email !== emailInput.value.trim()) {
+				return;
+			}
 			deviceShowsStatusEl.textContent = error?.message || 'Unable to load Cync devices.';
 			deviceShowsEl.innerHTML = '';
 		} finally {
@@ -328,12 +337,27 @@ homebridge.addEventListener('ready', async () => {
 		await updateConfig({ unreachableTimeoutSeconds: Number(unreachableTimeoutInput.value) });
 	});
 
+	emailInput.addEventListener('change', async () => {
+		++discoveryGeneration;
+		deviceShowsEl.innerHTML = '';
+		deviceShowsStatusEl.textContent = 'Account changed. Sign in, save, and restart before loading devices.';
+		otpInput.value = '';
+		await updateConfig({ username: emailInput.value.trim(), twoFactor: '' });
+	});
+
 	// Check token status and lock fields if a token exists
 	try {
-		const status = await homebridge.request('/status');
+		const status = await homebridge.request('/status', { email: emailInput.value.trim() });
 		if (status && !status.ok) {
 			setLockedState(true);
 			statusEl.textContent = status.error;
+		} else if (status?.ok && status.accountChanged) {
+			setLockedState(false);
+			otpInput.value = '';
+			await updateConfig({ twoFactor: '' });
+			statusEl.textContent = status.legacySession
+				? 'This older session needs one fresh sign-in to verify its account. Request a code, enter it, Save, and restart the child bridge.'
+				: 'Account changed. Request a fresh code for this account, enter it, Save, and restart the child bridge.';
 		} else if (status && status.ok && status.hasToken) {
 			setLockedState(true);
 			statusEl.textContent = status.reauthenticationRequired
@@ -364,12 +388,14 @@ homebridge.addEventListener('ready', async () => {
 			await updateConfig({
 				username: email,
 				password,
+				twoFactor: '',
 			});
+			otpInput.value = '';
 
 			const res = await homebridge.request('/request-otp', { email });
 
 			if (res && res.ok) {
-				statusEl.textContent = 'Code requested. Check your email.';
+				statusEl.textContent = 'Code requested. Enter the new code, click Save, and restart the child bridge.';
 				homebridge.toast.success('Verification code sent.', 'OTP Requested');
 			} else {
 				statusEl.textContent = 'Request may have failed. Check logs.';
@@ -392,7 +418,7 @@ homebridge.addEventListener('ready', async () => {
 				password: passwordInput.value,
 				twoFactor: otpInput.value.trim(),
 			});
-			statusEl.textContent = 'Verification code updated. Click Save.';
+			statusEl.textContent = 'Verification code updated. Click Save and restart the child bridge to sign in.';
 		} catch (e) {
 			console.error('[cync-ui] Failed to update OTP in config:', e);
 			statusEl.textContent = 'Failed to update verification code.';
@@ -405,7 +431,10 @@ homebridge.addEventListener('ready', async () => {
 		statusEl.textContent = 'Signing out…';
 
 		try {
+			++discoveryGeneration;
 			await homebridge.request('/sign-out');
+			deviceShowsEl.innerHTML = '';
+			deviceShowsStatusEl.textContent = 'Sign in, save, and restart the child bridge before loading devices.';
 
 			// Clear UI fields
 			emailInput.value = '';
@@ -417,13 +446,12 @@ homebridge.addEventListener('ready', async () => {
 				username: '',
 				password: '',
 				twoFactor: '',
-				deviceShowConfigs: [],
 			});
 
 			setLockedState(false);
 
-			statusEl.textContent = 'Signed out. Click Save to apply.';
-			homebridge.toast.success('Signed out. Click Save to apply.', 'Signed Out');
+			statusEl.textContent = 'Signed out. Enter the new account and a fresh verification code, then Save and restart the child bridge.';
+			homebridge.toast.success('Signed out. Enter the new account and a fresh verification code, then Save and restart the child bridge.', 'Signed Out');
 		} catch (e) {
 			console.error('[cync-ui] Sign-out failed:', e);
 			statusEl.textContent = 'Sign-out failed.';

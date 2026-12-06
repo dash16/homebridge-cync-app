@@ -9,7 +9,7 @@ import { CyncClient } from '../dist/cync/cync-client.js';
 import { CyncAppPlatform } from '../dist/platform.js';
 
 const log = { debug() {}, info() {}, warn() {}, error() {} };
-const token = { userId: '123', accessToken: 'old', refreshToken: 'refresh-old', expiresAt: 1 };
+const token = { accountEmail: 'test', userId: '123', accessToken: 'old', refreshToken: 'refresh-old', expiresAt: 1 };
 async function storage(t) {
 	const directory = await mkdtemp(join(tmpdir(), 'cync-auth-'));
 	t.after(() => rm(directory, { recursive: true, force: true }));

@@ -113,6 +113,25 @@ Temporary startup failures retry after 30 seconds. Temporary scheduled-refresh f
 
 The startup log reports `next token refresh scheduled for ...` in UTC. If Cync explicitly rejects a refresh token, sign out in plugin settings, request a fresh verification code, save the updated credentials/code, and restart Homebridge. Automatic renewal cannot prevent server-side session revocation.
 
+### Switching accounts and older saved sessions
+
+Saved credentials are associated with the email used for successful sign-in (compared without surrounding whitespace or letter case; aliases remain distinct). Changing the configured email prevents the old session from being restored or refreshed. Authenticate with the new account using a fresh verification code, save, and restart the child bridge. The plugin does not fall back to the previous account if sign-in fails.
+
+**Upgrade exception:** older token files have no account email metadata. Their ownership cannot be reliably matched to your configured email, so they require one fresh sign-in even if you have not changed accounts. The old file is preserved until authentication succeeds, but is not used for runtime access or UI discovery. This deliberately favors verified account ownership over uninterrupted legacy sessions. Sessions already bound to an unchanged account continue without reauthentication.
+
+### Cync app connectivity and optional separate account
+
+[Issue #46](https://github.com/dash16/homebridge-cync-app/issues/46) reports repeated Cync app cloud logouts and failed device pairing while the plugin uses the same account. The reporter observed that stopping the plugin or signing it in with a separate invited account avoided the conflict. The underlying Xlink/session behavior remains under investigation; this does not establish a server prohibition on concurrent connections. Token renewal does not establish a fix for this conflict.
+
+A separate account is optional. If you encounter these symptoms, you can stop the child bridge before pairing devices, or try a dedicated Cync account for Homebridge:
+
+1. Create another Cync account using an email address where you can receive verification codes.
+2. Stop the plugin's child bridge. From the owner account in the Cync app, invite the new account to the home (Settings > Users), then accept the invitation using the new account.
+3. Open the plugin settings and click **Sign Out**. Enter the invited account's email and password, request a fresh verification code, and enter it.
+4. Click **Save**, then restart the child bridge to authenticate and discover devices using the new account. Keep access to that account's email for future verification codes.
+
+Do not reuse the previous account's verification code. You do not need to delete token files manually. Devices accessible through both accounts retain their accessory identities when Cync returns the same home and device IDs; device-specific show selections are retained. Devices unavailable to the new account remain unavailable in HomeKit.
+
 ### Shows by Device
 
 After signing in, the plugin configuration dynamically lists every show-compatible Cync device. Expand a device to choose the built-in Light Shows, Music Shows, saved Custom Shows, and saved Segment scenes that should appear as HomeKit switches for that device.

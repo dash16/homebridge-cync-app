@@ -11,7 +11,24 @@ export function isRefreshTokenRejected(error: unknown): boolean {
 	return e?.code === 4001010 || (e?.status === 400 && e?.msg === 'refresh token error');
 }
 
+export function normalizeAccountEmail(email: string): string {
+	return email.trim().toLowerCase();
+}
+
+export class CyncAccountMismatchError extends Error {
+	constructor() {
+		super('Saved Cync session belongs to a different or unverified account. Request a fresh verification code, save, and restart the child bridge.');
+	}
+}
+
+export function matchesTokenAccount(token: CyncTokenData, email: string): boolean {
+	return !!token.accountEmail && !!normalizeAccountEmail(email) &&
+		normalizeAccountEmail(token.accountEmail) === normalizeAccountEmail(email);
+}
+
 export interface CyncTokenData {
+	/** Email used for successful authentication; never inferred from configuration. */
+	accountEmail?: string;
 	userId: string;
 	accessToken: string;
 	refreshToken?: string;
@@ -91,6 +108,7 @@ export class CyncTokenStore {
 				typeof data.userId !== 'string' || !data.userId ||
 				typeof data.accessToken !== 'string' || !data.accessToken ||
 				(data.refreshToken !== undefined && typeof data.refreshToken !== 'string') ||
+				(data.accountEmail !== undefined && (typeof data.accountEmail !== 'string' || !normalizeAccountEmail(data.accountEmail))) ||
 				(data.refreshRejected !== undefined && typeof data.refreshRejected !== 'boolean') ||
 				[data.expiresAt, data.issuedAt, data.refreshAt, data.authenticatedAt].some(value => value !== undefined && !Number.isFinite(value))) {
 				throw new Error('Cync token file has invalid session metadata. Stored credentials were preserved.');
@@ -134,6 +152,17 @@ export class CyncTokenStore {
 		});
 	}
 
+	/** Do not overwrite a sign-out or a session saved while authentication was in flight. */
+	public async saveAuthenticatedSession(expected: CyncTokenData | null, data: CyncTokenData): Promise<void> {
+		await this.withLock(async () => {
+			const current = await this.load();
+			if (JSON.stringify(current) !== JSON.stringify(expected)) {
+				throw new Error('Saved Cync session changed during sign-in. Reopen settings and try again.');
+			}
+			await this.saveUnlocked(data);
+		});
+	}
+
 	private async saveUnlocked(data: CyncTokenData): Promise<void> {
 		const json = JSON.stringify(data, null, 2);
 
@@ -168,6 +197,9 @@ export class CyncTokenStore {
 			const current = await this.load();
 			if (!current) {
 				throw new Error('Sign in to Cync before loading devices.');
+			}
+			if (current.userId !== stored.userId || current.accountEmail !== stored.accountEmail) {
+				throw new CyncAccountMismatchError();
 			}
 			if (current.accessToken !== stored.accessToken || current.refreshToken !== stored.refreshToken) {
 				await this.history.record('session_adopted');

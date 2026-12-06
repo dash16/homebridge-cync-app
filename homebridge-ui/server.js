@@ -2,7 +2,7 @@
 import { HomebridgePluginUiServer } from '@homebridge/plugin-ui-utils';
 import { ConfigClient } from '../dist/cync/config-client.js';
 import { format } from 'node:util';
-import { CyncTokenStore, isRefreshTokenRejected } from '../dist/cync/token-store.js';
+import { CyncTokenStore, isRefreshTokenRejected, matchesTokenAccount, CyncAccountMismatchError } from '../dist/cync/token-store.js';
 import { getCyncApkDeviceProfile } from '../dist/cync/device-capabilities.js';
 
 function asShowList(value, crcMap) {
@@ -24,12 +24,13 @@ class CyncUiServer extends HomebridgePluginUiServer {
 	constructor() {
 		super();
 
-		this.configClient = new ConfigClient({
+		this.configLogger = {
 			debug: (...a) => console.debug('[cync-ui-config]', format(...a)),
 			info:  (...a) => console.info('[cync-ui-config]', format(...a)),
 			warn:  (...a) => console.warn('[cync-ui-config]', format(...a)),
 			error: (...a) => console.error('[cync-ui-config]', format(...a)),
-		});
+		};
+		this.configClient = new ConfigClient(this.configLogger);
 
 		this.tokenStore = new CyncTokenStore(this.homebridgeStoragePath, 'ui');
 
@@ -56,11 +57,12 @@ class CyncUiServer extends HomebridgePluginUiServer {
 	// Delete token file
 	async handleSignOut() {
 		await this.tokenStore.clear();
+		this.configClient.clearSession();
 		return { ok: true };
 	}
 
 	// Report whether a token exists
-	async handleStatus() {
+	async handleStatus(payload) {
 		try {
 			const token = await this.tokenStore.load();
 			if (!token) {
@@ -68,7 +70,9 @@ class CyncUiServer extends HomebridgePluginUiServer {
 			}
 			return {
 				ok: true,
-				hasToken: true,
+				hasToken: matchesTokenAccount(token, payload?.email ?? ''),
+				accountChanged: !matchesTokenAccount(token, payload?.email ?? ''),
+				legacySession: !token.accountEmail,
 				reauthenticationRequired: token.refreshRejected === true,
 				userId: token.userId,
 				expiresAt: token.expiresAt ?? null,
@@ -78,10 +82,15 @@ class CyncUiServer extends HomebridgePluginUiServer {
 		}
 	}
 
-	async restoreCloudSession() {
+	async restoreCloudSession(email, client = this.configClient) {
 		let token = await this.tokenStore.load();
 		if (!token) {
 			throw new Error('Sign in to Cync before loading devices.');
+		}
+
+		if (!matchesTokenAccount(token, email ?? '')) {
+			this.configClient.clearSession();
+			throw new CyncAccountMismatchError();
 		}
 
 		if (
@@ -89,7 +98,7 @@ class CyncUiServer extends HomebridgePluginUiServer {
 			(token.expiresAt && Date.now() >= token.expiresAt - 60_000)
 		) {
 			try {
-				token = await this.tokenStore.refresh(token, value => this.configClient.refreshAccessToken(value), false);
+				token = await this.tokenStore.refresh(token, value => client.refreshAccessToken(value), false);
 			} catch (error) {
 				if (isRefreshTokenRejected(error)) {
 					throw new Error('Cync rejected the refresh token. Sign out, request a fresh 2FA code, enter it in the plugin settings, and restart Homebridge.');
@@ -98,19 +107,24 @@ class CyncUiServer extends HomebridgePluginUiServer {
 			}
 		}
 
-		this.configClient.restoreSession(token.accessToken, token.userId);
+		if (!matchesTokenAccount(token, email ?? '')) {
+			throw new CyncAccountMismatchError();
+		}
+		client.restoreSession(token.accessToken, token.userId);
+		return token;
 	}
 
-	async handleDevices() {
+	async handleDevices(payload) {
 		try {
-			await this.restoreCloudSession();
-			const cloudConfig = await this.configClient.getCloudConfig();
+			const client = new ConfigClient(this.configLogger);
+			const session = await this.restoreCloudSession(payload?.email, client);
+			const cloudConfig = await client.getCloudConfig();
 			const devices = [];
 
 			for (const mesh of cloudConfig.meshes) {
 				let properties;
 				try {
-					properties = await this.configClient.getDeviceProperties(
+					properties = await client.getDeviceProperties(
 						String(mesh.product_id),
 						String(mesh.id),
 					);
@@ -155,10 +169,14 @@ class CyncUiServer extends HomebridgePluginUiServer {
 				}
 			}
 
+			const current = await this.tokenStore.load();
+			if (!current || current.userId !== session.userId || !matchesTokenAccount(current, payload?.email ?? '')) {
+				throw new CyncAccountMismatchError();
+			}
 			devices.sort((a, b) => a.name.localeCompare(b.name));
 			return { ok: true, devices };
 		} catch (error) {
-			console.error('[cync-ui-config] Device discovery failed:', error);
+			console.error('[cync-ui-config] Device discovery failed; sign in again or check cloud connectivity.');
 			return { ok: false, error: error?.message ?? error?.msg ?? String(error), devices: [] };
 		}
 	}

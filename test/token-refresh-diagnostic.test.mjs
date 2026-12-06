@@ -27,7 +27,10 @@ test('diagnostic verifies two real exchanges using the persisted rotating token 
 	let reads = 0;
 	t.mock.method(globalThis, 'fetch', async (url, options) => {
 		if (url.endsWith('/token/refresh')) {
-			assert.equal(JSON.parse(options.body).refresh_token, `secret-refresh-${exchanges}`);
+			assert.equal(options.method, 'POST');
+			assert.deepEqual(JSON.parse(options.body), {
+				refresh_token: `secret-refresh-${exchanges}`, renew_all: true,
+			});
 			exchanges++;
 			return new Response(JSON.stringify({ access_token: `secret-access-${exchanges}`,
 				refresh_token: `secret-refresh-${exchanges}`, expire_in: 604800 }));

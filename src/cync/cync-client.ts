@@ -6,7 +6,7 @@ import {
 	CyncLogger,
 } from './config-client.js';
 import { TcpClient } from './tcp-client.js';
-import { CyncTokenStore, CyncTokenData, withTokenSchedule } from './token-store.js';
+import { CyncTokenStore, CyncTokenData, withTokenSchedule, matchesTokenAccount, normalizeAccountEmail, CyncAccountMismatchError } from './token-store.js';
 
 type SessionWithPossibleTokens = {
 	accessToken?: string;
@@ -92,7 +92,16 @@ export class CyncClient {
 		try {
 			// The UI or diagnostic may have refreshed since this timer was armed.
 			const current = await this.tokenStore.load();
-			if (this.stopped || !current) {
+			if (this.stopped) {
+				return;
+			}
+			if (!current) {
+				await this.resetAccountState();
+				return;
+			}
+			if (!matchesTokenAccount(current, this.loginConfig.username ?? '') || current.userId !== this.tokenData?.userId) {
+				this.log.warn('Cync: saved account changed. Save settings and restart the child bridge before continuing.');
+				await this.resetAccountState();
 				return;
 			}
 			if (!current.refreshRejected && Number.isFinite(current.refreshAt) && current.refreshAt! > Date.now()) {
@@ -109,7 +118,11 @@ export class CyncClient {
 				this.log.error('Cync: scheduled refresh rejected. Sign out and sign in again with a fresh verification code.');
 				return;
 			}
-		} catch {
+		} catch (error) {
+			if (error instanceof CyncAccountMismatchError) {
+				this.log.warn('Cync: account changed during refresh. Save settings and restart the child bridge.');
+				return;
+			}
 			this.log.warn('Cync: scheduled token refresh could not complete.');
 		}
 		await this.tokenStore.history.record('retry_scheduled', { delayMs: this.refreshRetryMs });
@@ -263,6 +276,25 @@ export class CyncClient {
 			},
 		);
 	}
+	private async resetAccountState(): Promise<void> {
+		if (this.refreshTimer) {
+			clearTimeout(this.refreshTimer);
+			this.refreshTimer = null;
+		}
+		const hadSession = this.session !== null;
+		this.tokenData = null;
+		this.session = null;
+		this.cloudConfig = null;
+		this.homeDevices = {};
+		this.homeControllers = {};
+		this.switchIdToHomeId = {};
+		this.unsupportedPropertiesProductIds.clear();
+		this.configClient.clearSession();
+		if (hadSession) {
+			await this.tcpClient.disconnect();
+		}
+	}
+
 	private hasConfiguredTwoFactorCode(): boolean {
 		const code = this.loginConfig.twoFactor?.trim() ?? '';
 		return code.length > 0;
@@ -288,7 +320,15 @@ export class CyncClient {
 			this.historyStarted = true;
 		}
 		// 1) Try stored token/session
-		const stored = await this.tokenStore.load();
+		const saved = await this.tokenStore.load();
+		const stored = saved && matchesTokenAccount(saved, this.loginConfig.username ?? '') ? saved : null;
+		if (saved && !stored) {
+			this.log.warn(saved.accountEmail
+				? 'Cync: configured account changed; the previous account session will not be reused. '
+					+ 'Sign in with a fresh verification code, save, and restart.'
+				: 'Cync: legacy session has no verified account email. One fresh sign-in is required; request a verification code, save, and restart.');
+			await this.resetAccountState();
+		}
 		if (stored) {
 			this.log.info(
 				'CyncClient: loaded stored token for userId=%s (expiresAt=%s)',
@@ -371,6 +411,7 @@ export class CyncClient {
 		await this.tokenStore.history.record('login_attempt');
 		const loginResult = await this.completeTwoFactorLogin(username, password, trimmedCode).catch(async error => {
 			await this.tokenStore.history.record('login_failed', error);
+			await this.resetAccountState();
 			throw error;
 		});
 
@@ -387,6 +428,7 @@ export class CyncClient {
 		}
 
 		const tokenData = withTokenSchedule({
+			accountEmail: normalizeAccountEmail(username),
 			userId: String(loginResult.userId),
 			accessToken: loginResult.accessToken,
 			refreshToken: loginResult.refreshToken,
@@ -395,7 +437,10 @@ export class CyncClient {
 			lanLoginCode,
 		});
 
-		await this.tokenStore.save(tokenData);
+		await this.tokenStore.saveAuthenticatedSession(saved, tokenData).catch(async error => {
+			await this.resetAccountState();
+			throw error;
+		});
 		await this.tokenStore.history.record('login_ok');
 		this.tokenData = tokenData;
 
@@ -558,6 +603,9 @@ export class CyncClient {
 			const next = await this.tokenStore.refresh(
 				stored, token => this.configClient.refreshAccessToken(token),
 			);
+			if (!matchesTokenAccount(next, this.loginConfig.username ?? '') || next.userId !== stored.userId) {
+				throw new CyncAccountMismatchError();
+			}
 			this.tokenData = next;
 			this.applyAccessToken(next);
 
@@ -569,6 +617,10 @@ export class CyncClient {
 
 			return { status: 'refreshed', token: next };
 		} catch (err) {
+			if (err instanceof CyncAccountMismatchError) {
+				await this.resetAccountState();
+				throw err;
+			}
 			const apiError = this.unwrapApiError(err);
 			const refreshTokenRejected =
 				apiError.code === 4001010 ||

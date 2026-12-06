@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import process from 'node:process';
 import { Buffer } from 'node:buffer';
 import { ConfigClient } from '../../dist/cync/config-client.js';
-import { CyncTokenStore, withTokenSchedule } from '../../dist/cync/token-store.js';
+import { CyncTokenStore, withTokenSchedule, normalizeAccountEmail } from '../../dist/cync/token-store.js';
 
 const quiet = { debug() {}, info() {}, warn() {}, error() {} };
 const compare = (next, before) => next === undefined ? 'absent' : next === before ? 'same' : 'different';
@@ -62,7 +62,7 @@ export async function checkPasswordReauth(storagePath, emit = event => process.s
 			}
 			// Never carry forward the previous session's authorize or LAN login blob.
 			const lanLoginCode = Buffer.from(ConfigClient.buildLanLoginCode(session.userId, session.authorize)).toString('base64');
-			const replacement = withTokenSchedule({ userId: session.userId, accessToken: session.accessToken,
+			const replacement = withTokenSchedule({ accountEmail: normalizeAccountEmail(username), userId: session.userId, accessToken: session.accessToken,
 				refreshToken: session.refreshToken, expiresAt: session.expiresAt, authorize: session.authorize, lanLoginCode,
 				authenticatedAt: Date.now() });
 			phase = 'cloud';

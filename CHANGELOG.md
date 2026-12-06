@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — Account switching (part of #46)
+
+Bind saved sessions to the authenticated email and reject mismatched or unbound legacy credentials before runtime restore, refresh, or UI discovery. Legacy sessions require one fresh sign-in. Preserve device show settings on sign-out and accessory identities for shared devices with unchanged home/device IDs. Document account switching and the optional invited-account mitigation reported in [#46](https://github.com/dash16/homebridge-cync-app/issues/46). The underlying Xlink/session conflict remains under investigation; #46 is only partially addressed.
+
+## 0.7.6-beta.5 — Renew both authentication tokens
+
+Send `renew_all: true` with token refresh requests, matching the official Android app. Continue saving returned access and refresh tokens together. Long-term renewal behavior awaits live testing. See [release notes](docs/release-0.7.6-beta.5.md).
+
 ## 0.7.6-beta.4 — Sanitized password-login rejection messages
 
 Add a diagnostic-only `password_login_error` event with allowlisted authentication wording and explicit redaction indicators. Preserve one-shot authentication, credential safety, and existing recovery behavior. Error `4001381` remains unclassified pending observed message evidence. Build, lint, and 78 tests pass. See [release notes](docs/release-0.7.6-beta.4.md).

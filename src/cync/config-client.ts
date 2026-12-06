@@ -227,23 +227,19 @@ export class ConfigClient {
 
 		if (parsed.json === null) {
 			const ct = parsed.contentType ?? 'unknown';
-			const snippet = parsed.text.trim().slice(0, 300);
 			throw new Error(
-				`Cync login returned non-JSON payload: HTTP ${res.status} ${res.statusText} (content-type=${ct}): ${snippet}`,
+				`Cync login returned non-JSON payload: HTTP ${res.status} ${res.statusText} (content-type=${ct})`,
 			);
 		}
 
 		const json: unknown = parsed.json;
 
 		if (!res.ok) {
-			this.log.error(
-				'Cync login failed: HTTP %d %s %o',
-				res.status,
-				res.statusText,
-				json,
-			);
+			this.log.error('Cync login failed: HTTP %d', res.status);
 			const { code, msg } = extractCyncError(json);
-			const message = msg ?? `Cync login failed with status ${res.status} ${res.statusText}`;
+			const message = msg
+				? sanitizeAuthErrorMessage(msg, [email, password, otpCode]).message
+				: `Cync login failed with status ${res.status}`;
 			// Keep HTTP/API metadata across the ConfigClient -> platform boundary.
 			// Without it, a rejected OTP looks like a retryable network error.
 			throw Object.assign(new Error(message), { status: res.status, code, msg: message });
@@ -283,7 +279,7 @@ export class ConfigClient {
 				: undefined;
 
 		if (!accessToken || !userId) {
-			this.log.error('Cync login missing access_token or user_id: %o', json);
+			this.log.error('Cync login missing required session fields.');
 			throw new Error('Cync login response missing access_token or user_id');
 		}
 
@@ -457,14 +453,13 @@ export class ConfigClient {
 	 * refresh_token for a new access_token (and possibly a new refresh_token).
 	 */
 	public async refreshAccessToken(refreshToken: string, inspection?: RefreshInspectionOptions): Promise<CyncRefreshResponse> {
-		// Token Refresh Endpoint: Exchanges refresh_token for a new access token.
-		// The correct endpoint is /v2/user/token/refresh (NOT /v2/user_auth/refresh). :contentReference[oaicite:1]{index=1}
 		const url = `${CYNC_API_BASE}user/token/refresh`;
 		this.log.debug('Refreshing Cync access token…');
 
-		// Known shape used by other integrations: {"refresh_token": "..."} :contentReference[oaicite:2]{index=2}
+		// Match the official Android app: request renewal of both credentials.
 		const body = {
 			refresh_token: refreshToken,
+			renew_all: true,
 		};
 
 		const res = (await fetch(url, {
@@ -775,6 +770,11 @@ export class ConfigClient {
 		}
 
 		return json as Record<string, unknown>;
+	}
+
+	public clearSession(): void {
+		this.accessToken = null;
+		this.userId = null;
 	}
 
 	public restoreSession(accessToken: string, userId: string): void {

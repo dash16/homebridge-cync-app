@@ -8,7 +8,7 @@ import { CyncClient } from '../dist/cync/cync-client.js';
 import { CyncTokenStore, withTokenSchedule } from '../dist/cync/token-store.js';
 
 const log = { debug() {}, info() {}, warn() {}, error() {} };
-const base = { userId: '123', accessToken: 'access', refreshToken: 'refresh' };
+const base = { accountEmail: 'test', userId: '123', accessToken: 'access', refreshToken: 'refresh' };
 const now = 1_800_000_000_000;
 const day = 86_400_000;
 
@@ -16,11 +16,11 @@ function harness(t, lifetime = 7 * day) {
 	t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now });
 	let saved = withTokenSchedule({ ...base, expiresAt: now + lifetime });
 	let calls = 0;
-	const config = { restoreSession() {}, refreshAccessToken: async () => {
+	const config = { clearSession() {}, restoreSession() {}, refreshAccessToken: async () => {
 		calls++;
 		return { accessToken: `access-${calls}`, expiresAt: Date.now() + lifetime };
 	} };
-	const client = new CyncClient(config, {}, {}, '/unused', log);
+	const client = new CyncClient(config, { disconnect: async () => {} }, { username: 'test' }, '/unused', log);
 	client.tokenStore = {
 		history: { record: async () => {} },
 		load: async () => saved && { ...saved },
@@ -116,6 +116,8 @@ test('rejection stops scheduled retries and shutdown prevents in-flight completi
 	h.config.refreshAccessToken = () => new Promise(resolve => {
 		finish = resolve; 
 	});
+	// Model a newly authenticated session after the rejection cleared the active token.
+	h.client.tokenData = h.saved();
 	h.client.scheduleTokenRefresh(h.saved());
 	t.mock.timers.tick(1);
 	await setImmediate();

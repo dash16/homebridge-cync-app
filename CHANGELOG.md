@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — Account switching (part of #46)
+## 0.7.6-beta.6 — Account switching (part of #46)
 
 Bind saved sessions to the authenticated email and reject mismatched or unbound legacy credentials before runtime restore, refresh, or UI discovery. Legacy sessions require one fresh sign-in. Preserve device show settings on sign-out and accessory identities for shared devices with unchanged home/device IDs. Document account switching and the optional invited-account mitigation reported in [#46](https://github.com/dash16/homebridge-cync-app/issues/46). The underlying Xlink/session conflict remains under investigation; #46 is only partially addressed.
 

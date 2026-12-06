@@ -198,6 +198,8 @@ If problems persist, try a different browser and review the browser developer co
 
 Issues and pull requests are welcome.
 
+Maintainers: see [Publishing to npm](docs/publishing.md) for release validation, Trusted Publishing setup, and fallback instructions.
+
 When reporting bugs, please include:
 - Homebridge version
 - Node.js version

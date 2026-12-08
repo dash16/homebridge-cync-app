@@ -525,16 +525,8 @@ export class CyncClient {
 				expiresAt: tokenData.expiresAt,
 			},
 		};
-		// Restore LAN auth blob into memory
-		if (tokenData.authorize && !tokenData.lanLoginCode) {
-			const lanBlob = ConfigClient.buildLanLoginCode(tokenData.userId, tokenData.authorize);
-			tokenData.lanLoginCode = Buffer.from(lanBlob).toString('base64');
-			this.log.debug('CyncClient: LAN login code generated from stored authorize.');
-		} else if (tokenData.authorize && tokenData.lanLoginCode) {
-			this.log.debug('CyncClient: LAN login code present in token store.');
-		} else {
-			this.log.debug('CyncClient: token store missing LAN login fields.');
-		}
+		// Outgoing SDK login uses verified authorize directly. Preserve an existing
+		// legacy cache for account-bound recovery, but do not require or synthesize it.
 
 		this.log.debug(
 			'CyncClient: access token applied from %s; userId=%s, expiresAt=%s',
@@ -1020,7 +1012,7 @@ export class CyncClient {
 
 	public async startTransport(
 		config: CyncCloudConfig,
-		loginCode: Uint8Array,
+		loginCode?: Uint8Array,
 	): Promise<void> {
 		this.ensureSession();
 		void loginCode;

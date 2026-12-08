@@ -7,10 +7,12 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { buildXlinkLoginCode, cachedXlinkAuthorize } from '../dist/cync/xlink-login.js';
-import { XlinkResourceStore, platformResourceScope } from '../dist/cync/xlink-resource.js';
+import { XlinkResourceStore, platformResourceScope, XlinkIdentityError } from '../dist/cync/xlink-resource.js';
 import { ConfigClient } from '../dist/cync/config-client.js';
 import { CyncClient } from '../dist/cync/cync-client.js';
 import { TcpClient } from '../dist/cync/tcp-client.js';
+import { CyncAppPlatform } from '../dist/platform.js';
+import { CyncTokenStore } from '../dist/cync/token-store.js';
 const identity = '0123456789abcdef';
 const login = () => buildXlinkLoginCode('123', 'FAKE-AUTH-SECRET', identity);
 const config = { meshes: [] };
@@ -91,13 +93,13 @@ test('identity is random, persistent, private and stable across concurrent calls
 
 test('independent platform scopes and roots differ; an active same-slot collision fails closed', async t => {
 	const root = await directory(t); const otherRoot = await directory(t);
-	const a = new XlinkResourceStore(root, platformResourceScope(root, { name: 'A' }));
-	const b = new XlinkResourceStore(root, platformResourceScope(root, { name: 'B' }));
-	const child = new XlinkResourceStore(root, platformResourceScope(root, { _bridge: { username: 'FAKE-CHILD' } }));
+	const a = new XlinkResourceStore(root, platformResourceScope({ name: 'A' }));
+	const b = new XlinkResourceStore(root, platformResourceScope({ name: 'B' }));
+	const child = new XlinkResourceStore(root, platformResourceScope({ _bridge: { username: 'FAKE-CHILD' } }));
 	const separate = new XlinkResourceStore(otherRoot, 'slot');
 	const stores = [a, b, child, separate]; t.after(() => Promise.all(stores.map(store => store.release())));
 	const values = await Promise.all(stores.map(store => store.acquire())); assert.equal(new Set(values).size, 4);
-	assert.notEqual(platformResourceScope(root, { name: 'duplicate' }), platformResourceScope(root, { name: 'duplicate' }));
+	assert.equal(platformResourceScope({ name: 'duplicate' }), platformResourceScope({ name: 'duplicate' }));
 	const one = new XlinkResourceStore(root, 'shared'); const two = new XlinkResourceStore(root, 'shared');
 	const results = await Promise.allSettled([one.acquire(), two.acquire()]);
 	assert.equal(results.filter(result => result.status === 'fulfilled').length, 1);
@@ -250,4 +252,125 @@ test('authenticated heartbeat preserves the 180-second interval and shutdown can
 	t.mock.timers.tick(179999); assert.equal(socket.writes.length, 0);
 	t.mock.timers.tick(1); assert.equal(socket.writes[0].toString('hex'), 'd300000000');
 	await tcp.disconnect(); t.mock.timers.tick(180000); assert.equal(socket.writes.length, 1);
+});
+
+function platformFixture(root) {
+	const events = new Map(); const registered = [];
+	const api = { hap: { uuid: { generate: value => value } }, user: { storagePath: () => root },
+		on: (event, callback) => events.set(event, callback) };
+	const instance = new CyncAppPlatform(silent, { username: 'test@example.invalid', password: 'fake' }, api);
+	// Registration adapter isolates HomeKit service construction; use real discovery traversal.
+	instance.configurePrimaryAccessory = (mesh, device) => {
+		const accessory = { UUID: device.device_id, context: { cyncAccountUserId: '123' } };
+		registered.push(accessory); instance.accessories.push(accessory);
+	};
+	return { instance, events, registered };
+}
+
+for (const failure of ['unavailable', 'rejected', 'identity']) {
+	test(`REST discovery registers accessories before ${failure} Xlink and does not retry cloud login`, async t => {
+		const root = await directory(t); const { instance, registered } = platformFixture(root);
+		const h = harness(t, socket => socket.emit('data', frame(0x18, [3, 0])));
+		let restLogins = 0;
+		instance.client.ensureLoggedIn = async () => {
+			restLogins++; return true;
+		};
+		const device = { device_id: 'fixture', name: 'Fixture', device_type: 99999 };
+		const cloud = { meshes: [{ id: 'fixture-home', devices: [device] }] };
+		instance.client.loadConfiguration = async () => cloud;
+		instance.client.getSessionSnapshot = () => ({ userId: '123' });
+		instance.tcpClient = h.tcp;
+		instance.client.startTransport = async () => {
+			assert.equal(registered.length, 1);
+			if (failure === 'rejected') {
+				return h.tcp.connect(login(), cloud);
+			}
+			if (failure === 'identity') {
+				throw new XlinkIdentityError();
+			}
+			throw new Error('synthetic unavailable');
+		};
+		await instance.loadCync();
+		assert.equal(registered.length, 1); assert.equal(restLogins, 1);
+		assert.equal(instance.startupRetryTimer, null);
+		assert.equal(h.tcp.authenticated, false);
+		const before = h.sockets[0]?.writes.length ?? 0;
+		h.tcp.writeSocket(Buffer.from([1]), 'test command'); await h.tcp.requestMeshState();
+		assert.equal(h.sockets[0]?.writes.length ?? 0, before);
+	});
+}
+
+test('platform restores a bound authorize-only token and authenticates SDK transport without requesting a legacy blob', async t => {
+	const root = await directory(t); const { instance } = platformFixture(root); const h = harness(t);
+	const store = new CyncTokenStore(root);
+	const saved = { accountEmail: 'test@example.invalid', userId: '123', accessToken: 'FAKE-REST',
+		authorize: 'FAKE-AUTH', expiresAt: Date.now() + 86400000 };
+	await store.save(saved);
+	let restores = 0;
+	const cfg = { restoreSession(access, user) {
+		assert.equal(access, saved.accessToken); assert.equal(user, saved.userId); restores++;
+	},
+	async getCloudConfig() {
+		return config;
+	} };
+	instance.client = new CyncClient(cfg, h.tcp, { username: saved.accountEmail, password: 'fake' }, root, silent,
+		platformResourceScope({ name: 'migration' }));
+	t.after(() => instance.client.stopTransport()); t.after(() => instance.client.stopTokenRefresh());
+	instance.client.getLanLoginCode = () => assert.fail('legacy blob getter must not be a startup prerequisite');
+	await instance.loadCync();
+	assert.equal(restores, 1); assert.equal(h.tcp.authenticated, true);
+	assert.equal(instance.client.tokenData.lanLoginCode, undefined);
+	assert.equal((await store.load()).lanLoginCode, undefined);
+	assert.equal(h.sockets[0].writes[0].subarray(12, 21).toString('ascii'), saved.authorize);
+	assert.equal(instance.startupRetryTimer, null);
+});
+
+test('stable scope survives recreation and reversed platform/child initialization without rotating existing resources', async t => {
+	const root = await directory(t);
+	const configs = [{ name: 'A' }, { name: 'B' }, { name: 'ignored', _bridge: { username: 'AA:BB:CC:DD:EE:FF' } }];
+	const expected = new Map();
+	for (const cfg of configs) {
+		const scope = platformResourceScope(cfg); const store = new XlinkResourceStore(root, scope);
+		expected.set(scope, await store.acquire()); await store.release();
+	}
+	for (const cfg of [...configs].reverse()) {
+		const scope = platformResourceScope(cfg); const store = new XlinkResourceStore(root, scope);
+		assert.equal(await store.acquire(), expected.get(scope)); await store.release();
+	}
+	assert.equal(platformResourceScope(configs[0]), 'main:A:0');
+	assert.equal(platformResourceScope({ _bridge: { username: 'aa:bb:cc:dd:ee:ff' } }), platformResourceScope(configs[2]));
+	const one = new XlinkResourceStore(root, platformResourceScope(configs[0]));
+	const two = new XlinkResourceStore(root, platformResourceScope(configs[0]));
+	assert.equal(await one.acquire(), expected.get('main:A:0'));
+	await assert.rejects(two.acquire(), /identity storage/); await one.release();
+	assert.equal(await two.acquire(), expected.get('main:A:0')); await two.release();
+});
+
+test('legacy occurrence-based duplicate resources block ambiguous migration without modifying either identity', async t => {
+	const root = await directory(t); const base = new XlinkResourceStore(root, 'main:duplicate:0');
+	const duplicate = new XlinkResourceStore(root, 'main:duplicate:1');
+	const oldResource = await base.acquire(); await base.release();
+	await duplicate.acquire(); await duplicate.release();
+	const contents = await Promise.all([readFile(base.file, 'utf8'), readFile(duplicate.file, 'utf8')]);
+	await assert.rejects(new XlinkResourceStore(root, platformResourceScope({ name: 'duplicate' })).acquire(), /identity storage/);
+	assert.deepEqual(await Promise.all([readFile(base.file, 'utf8'), readFile(duplicate.file, 'utf8')]), contents);
+	assert.equal(JSON.parse(contents[0]).resource, oldResource);
+});
+
+
+test('transport legacy recovery accepts only the verified account cache and leaves saved material intact', async t => {
+	const root = await directory(t); const packets = [];
+	const tcp = { applyLanTopology() {}, onDeviceUpdate() {}, async connect(packet) {
+		packets.push(Buffer.from(packet));
+	}, async disconnect() {} };
+	const client = new CyncClient(new ConfigClient(silent), tcp, { username: 'test', password: 'fake' }, root, silent);
+	t.after(() => client.stopTransport());
+	client.session = { accessToken: 'FAKE-REST', userId: '123' };
+	const legacy = user => Buffer.from(ConfigClient.buildLanLoginCode(user, 'FAKE-AUTH')).toString('base64');
+	client.tokenData = { userId: '123', accessToken: 'FAKE-REST', lanLoginCode: legacy('456') };
+	await assert.rejects(client.startTransport(config), /authorization unavailable/); assert.equal(packets.length, 0);
+	client.tokenData.lanLoginCode = legacy('123');
+	await client.startTransport(config); assert.equal(packets.length, 1);
+	assert.equal(packets[0].subarray(12, 21).toString('ascii'), 'FAKE-AUTH');
+	assert.equal(client.tokenData.lanLoginCode, legacy('123'));
 });

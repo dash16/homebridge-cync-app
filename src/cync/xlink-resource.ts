@@ -7,28 +7,30 @@ import { setTimeout as delay } from 'node:timers/promises';
 export class XlinkIdentityError extends Error {
 	constructor() {
 		super('Xlink identity storage is unavailable or already in use. '
-			+ 'Check storage permissions and duplicate platform processes; do not copy identity files between installations.');
+			+ 'Check private storage, unique platform names/child usernames, legacy duplicate slots and conflicting processes.');
 	}
 }
-const occurrences = new Map<string, number>();
-/** Scope keys select persistence slots; the resource itself is independently random. */
-export function platformResourceScope(storage: string, config: { name?: string; _bridge?: unknown }): string {
+/** Unique platform names / child usernames select stable slots, independent of construction order. */
+export function platformResourceScope(config: { name?: string; _bridge?: unknown }): string {
 	const bridge = config._bridge && typeof config._bridge === 'object' ? config._bridge as Record<string, unknown> : {};
 	const base = typeof bridge.username === 'string' ? `child:${bridge.username.toLowerCase()}` : `main:${config.name ?? 'CyncApp'}`;
-	const key = `${path.resolve(storage)}:${base}`;
-	const occurrence = occurrences.get(key) ?? 0;
-	occurrences.set(key, occurrence + 1);
-	return `${base}:${occurrence}`;
+	// Preserve the original first-instance slot. Never allocate an occurrence-based identity.
+	return `${base}:0`;
 }
 export class XlinkResourceStore {
 	private readonly directory: string;
 	private readonly file: string;
+	private readonly legacyDuplicateFile?: string;
 	private readonly nonce = randomBytes(16).toString('hex');
 	private pending?: Promise<string>;
 	private resource?: string;
 	constructor(storage: string, scope: string) {
 		this.directory = path.join(storage, 'homebridge-cync-app', 'xlink-identities');
 		this.file = path.join(this.directory, `${createHash('sha256').update(scope).digest('hex')}.json`);
+		if (scope.endsWith(':0')) {
+			const duplicateScope = `${scope.slice(0, -2)}:1`;
+			this.legacyDuplicateFile = path.join(this.directory, `${createHash('sha256').update(duplicateScope).digest('hex')}.json`);
+		}
 	}
 	private async locked<T>(fn: () => Promise<T>): Promise<T> {
 		await fs.mkdir(this.directory, { recursive: true, mode: 0o700 });
@@ -96,6 +98,11 @@ export class XlinkResourceStore {
 		}
 		if (!this.pending) {
 			this.pending = this.locked(async () => {
+				// A previous occurrence-based duplicate cannot be mapped safely to a
+				// stable instance. Preserve both files and require explicit resolution.
+				if (this.legacyDuplicateFile && await this.read(this.legacyDuplicateFile)) {
+					throw new XlinkIdentityError();
+				}
 				const lease = await this.read(`${this.file}.lease`);
 				if (lease) {
 					if (!Number.isInteger(lease.pid) || Number(lease.pid) <= 0 || typeof lease.nonce !== 'string') {

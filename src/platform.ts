@@ -1,3 +1,4 @@
+import { platformResourceScope, XlinkIdentityError } from './cync/xlink-resource.js';
 // src/platform.ts
 import type {
 	API,
@@ -765,6 +766,7 @@ export class CyncAppPlatform implements DynamicPlatformPlugin {
 			},
 			this.api.user.storagePath(),
 			cyncLogger,
+			platformResourceScope(this.api.user.storagePath(), this.config),
 		);
 
 		this.tcpClient = tcpClient;
@@ -783,6 +785,7 @@ export class CyncAppPlatform implements DynamicPlatformPlugin {
 		this.api.on('shutdown', () => {
 			this.shuttingDown = true;
 			this.client.stopTokenRefresh();
+			void this.client.stopTransport().catch(() => this.log.warn('Cync: Xlink shutdown cleanup failed; review local identity storage.'));
 			if (this.startupRetryTimer) {
 				clearTimeout(this.startupRetryTimer);
 				this.startupRetryTimer = null;
@@ -906,6 +909,10 @@ export class CyncAppPlatform implements DynamicPlatformPlugin {
 			this.discoverDevices(cloudConfig);
 
 		} catch (err) {
+			if (err instanceof XlinkIdentityError || this.tcpClient.isRecoverySuspended()) {
+				this.log.error('Cync: Xlink initialization suspended. Check identity storage or conflicting instances, then restart the bridge.');
+				return;
+			}
 			this.log.error(
 				'Cync: cloud login failed: %s',
 				(err as Error).message ?? String(err),

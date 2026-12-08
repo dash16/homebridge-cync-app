@@ -121,7 +121,7 @@ Saved credentials are associated with the email used for successful sign-in (com
 
 ### Cync app connectivity and optional separate account
 
-[Issue #46](https://github.com/dash16/homebridge-cync-app/issues/46) reports repeated Cync app cloud logouts and failed device pairing while the plugin uses the same account. The reporter observed that stopping the plugin or signing it in with a separate invited account avoided the conflict. The underlying Xlink/session behavior remains under investigation; this does not establish a server prohibition on concurrent connections. Token renewal does not establish a fix for this conflict.
+[Issue #46](https://github.com/dash16/homebridge-cync-app/issues/46) reports repeated Cync app cloud logouts and failed device pairing while the plugin uses the same account. The reporter observed that stopping the plugin or signing it in with a separate invited account avoided the conflict. Controlled diagnostic trials now strongly support resource-sensitive session exclusivity. SDK-compatible login with distinct persistent resources allowed concurrent diagnostic sessions and official-app physical operations. The prepared plugin mitigation still requires [actual Homebridge acceptance](docs/issue-46-production-acceptance.md); diagnostic results do not establish production control or state synchronization. See the [evidence and limits](docs/issue-46-p8-closeout.md) and [identity lifecycle](docs/issue-46-mitigation-design.md). Token renewal alone does not resolve this conflict.
 
 A separate account is optional. If you encounter these symptoms, you can stop the child bridge before pairing devices, or try a dedicated Cync account for Homebridge:
 

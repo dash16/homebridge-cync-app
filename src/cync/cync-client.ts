@@ -1,3 +1,5 @@
+import { XlinkResourceStore } from './xlink-resource.js';
+import { buildXlinkLoginCode, cachedXlinkAuthorize } from './xlink-login.js';
 // src/cync/cync-client.ts
 import {
 	ConfigClient,
@@ -32,6 +34,8 @@ export class CyncClient {
 	private readonly log: CyncLogger;
 	private readonly configClient: ConfigClient;
 	private readonly tcpClient: TcpClient;
+	private readonly xlinkIdentity: XlinkResourceStore;
+	private transportGeneration = 0;
 	private readonly unsupportedPropertiesProductIds = new Set<string>();
 	private readonly tokenStore: CyncTokenStore;
 	private tokenData: CyncTokenData | null = null;
@@ -258,6 +262,7 @@ export class CyncClient {
 		loginConfig: { username: string; password: string; twoFactor?: string },
 		storagePath: string,
 		logger?: CyncLogger,
+		resourceScope = 'default',
 	) {
 		this.configClient = configClient;
 		this.tcpClient = tcpClient;
@@ -265,6 +270,7 @@ export class CyncClient {
 
 		this.loginConfig = loginConfig;
 		this.tokenStore = new CyncTokenStore(storagePath, 'plugin');
+		this.xlinkIdentity = new XlinkResourceStore(storagePath, resourceScope);
 
 		// One-time sanity log so we can see exactly what was passed in from platform/config.
 		this.log.debug(
@@ -277,6 +283,7 @@ export class CyncClient {
 		);
 	}
 	private async resetAccountState(): Promise<void> {
+		this.transportGeneration++;
 		if (this.refreshTimer) {
 			clearTimeout(this.refreshTimer);
 			this.refreshTimer = null;
@@ -518,16 +525,8 @@ export class CyncClient {
 				expiresAt: tokenData.expiresAt,
 			},
 		};
-		// Restore LAN auth blob into memory
-		if (tokenData.authorize && !tokenData.lanLoginCode) {
-			const lanBlob = ConfigClient.buildLanLoginCode(tokenData.userId, tokenData.authorize);
-			tokenData.lanLoginCode = Buffer.from(lanBlob).toString('base64');
-			this.log.debug('CyncClient: LAN login code generated from stored authorize.');
-		} else if (tokenData.authorize && tokenData.lanLoginCode) {
-			this.log.debug('CyncClient: LAN login code present in token store.');
-		} else {
-			this.log.debug('CyncClient: token store missing LAN login fields.');
-		}
+		// Outgoing SDK login uses verified authorize directly. Preserve an existing
+		// legacy cache for account-bound recovery, but do not require or synthesize it.
 
 		this.log.debug(
 			'CyncClient: access token applied from %s; userId=%s, expiresAt=%s',
@@ -1013,9 +1012,12 @@ export class CyncClient {
 
 	public async startTransport(
 		config: CyncCloudConfig,
-		loginCode: Uint8Array,
+		loginCode?: Uint8Array,
 	): Promise<void> {
 		this.ensureSession();
+		void loginCode;
+		const generation = this.transportGeneration;
+		const token = this.tokenData;
 		this.log.info('CyncClient: starting TCP transport…');
 
 		// Push current LAN topology (built in loadConfiguration) into the TCP client
@@ -1032,7 +1034,22 @@ export class CyncClient {
 			}
 		});
 
-		await this.tcpClient.connect(loginCode, config);
+		const resource = await this.xlinkIdentity.acquire();
+		if (generation !== this.transportGeneration || this.tokenData !== token) {
+			return;
+		}
+		const authorize = token?.authorize ?? (token ? cachedXlinkAuthorize(token.userId, token.lanLoginCode) : undefined);
+		if (!token || !authorize) {
+			throw new Error('Xlink authorization unavailable for the verified account');
+		}
+		// Always rebuild for this instance/account. Legacy cached frames contain no resource identity.
+		await this.tcpClient.connect(buildXlinkLoginCode(token.userId, authorize, resource), config);
+	}
+
+	public async stopTransport(): Promise<void> {
+		this.transportGeneration++;
+		await this.tcpClient.disconnect();
+		await this.xlinkIdentity.release();
 	}
 
 	public getSessionSnapshot(): CyncLoginSession | null {

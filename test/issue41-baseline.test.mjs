@@ -59,7 +59,8 @@ test('explicit zero brightness after ON remains zero for companion CT', async ()
 	assert.equal(h.sent[0].brightnessPct,0);
 });
 test('five-record escaped mesh length decodes sparse IDs and literal 0x7d', () => {
-	const client = new TcpClient(log); const updates = [];
+	const client = new TcpClient(log);
+	client.authenticated = true; const updates = [];
 	client.socket = { destroyed: false, write() {} };
 	client.switchIdToHomeId = new Map([[123,'home']]);client.homeDevices = { home: [] };
 	const ids = [137,53,224,157,54];
@@ -85,6 +86,7 @@ test('five-record escaped mesh length decodes sparse IDs and literal 0x7d', () =
 test('baseline releases sends after 300ms while confirmation remains pending', async t => {
 	t.mock.timers.enable({ apis: ['setTimeout'] });
 	const client = new TcpClient(log);
+	client.authenticated = true;
 	const sent = [];
 	client.socket = { destroyed: false, write: packet => sent.push(packet) };
 	client.scheduleMeshStateRefresh = () => {};
@@ -110,6 +112,7 @@ test('missing feedback is diagnostic only and does not retry or reject a complet
 	t.mock.timers.enable({ apis: ['setTimeout'] });
 	const warnings = [], diagnostics = [], sent = [];
 	const client = new TcpClient({ ...log, warn: (...args) => warnings.push(args), debug: (...args) => diagnostics.push(args) });
+	client.authenticated = true;
 	client.socket = { destroyed: false, write: packet => sent.push(packet) };
 	client.scheduleMeshStateRefresh = () => {};
 	client.switchIdToHomeId = new Map([[123, 'home']]);
@@ -128,6 +131,7 @@ test('missing feedback is diagnostic only and does not retry or reject a complet
 test('Issue 41 scene replay: 15 setters consolidate into five ON commands', async t => {
 	t.mock.timers.enable({ apis: ['setTimeout'] });
 	const client = new TcpClient(log);
+	client.authenticated = true;
 	const ids = { 1: 54, 2: 157, 3: 224, 4: 53, 5: 137 };
 	const packets = [];
 	let elapsed = 0;

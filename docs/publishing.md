@@ -199,3 +199,20 @@ must complete these checks at intended release opportunities:
   the old granular token and remove obsolete GitHub publishing secrets. Consider
   npm's “Require two-factor authentication and disallow tokens” setting afterward.
   Do not create or inspect tokens as part of this implementation.
+
+## Unmerged PR 50 beta.7 acceptance release
+
+**Current verified limitation:** both validate and publish jobs in the existing `publish.yml` require `github.ref == refs/heads/main`. Checkout uses the dispatch ref. The metadata gate requires `expected_sha == GITHUB_SHA`; the privileged job repeats this equality and verifies the same SHA in artifact metadata. `npm-publish` is documented as main-only. Therefore dispatching the workflow on the PR branch skips both jobs, while dispatching on main with a PR SHA fails the equality gate. Supplying beta.7 inputs does not select PR source. Keeping PR #50 draft and publishing its revision is **not supported by the workflow as it currently exists**. The package version bump does not change that.
+
+The workflow and release scripts are intentionally unchanged in this metadata/documentation revision. No Actions dispatch, environment-rule change, registry write or publication has occurred. Existing environment/Trusted Publisher settings have not been independently revalidated here. No credential files are needed or inspected.
+
+A separate reviewed release-path change is required before a no-merge OIDC acceptance release can be confirmed as executable. The proposed path should keep `publish.yml` dispatch and the privileged job on main, with the existing `npm-publish` environment and Trusted Publisher identity. It should introduce an explicitly selected, immutable candidate SHA for beta-only acceptance releases, pin that SHA to the reviewed head of same-repository draft PR #50, and bind validation, checkout, tarball metadata, privileged verification and the publication summary to that **candidate SHA**, separately from the workflow dispatch SHA. Current equality gates must be changed deliberately; they cannot simply be bypassed. Provenance must clearly distinguish workflow source from package source and be validated for the selected npm CLI. The privileged job must still run without candidate checkout/dependencies/lifecycle execution, verify exact immutable artifact ID and digest, and retain all existing duplicate-version and archive-safety checks. Stable/latest releases must retain their main-only behavior. Review and test this path separately before allowing publication.
+
+Once that separate path is approved and deployed to main (without merging PR #50):
+
+1. Record PR #50's full reviewed candidate commit SHA and exact version `0.7.6-beta.7`; confirm CI is passing for that SHA and the version is unpublished. Keep the PR draft.
+2. Dispatch the revised workflow from main in validation-only mode, explicitly selecting that candidate SHA. Inspect full tests, artifact manifest, version, beta tag, candidate/workflow SHAs and tarball SHA-256. Confirm the packed version and compiled runtime files match the candidate.
+3. With explicit publication authorization, dispatch the same reviewed candidate/version through that revised workflow with publishing enabled. A fresh validation job must produce the artifact for the same run; the privileged job publishes those exact bytes via existing OIDC trust, with `--tag beta --ignore-scripts`. Never submit a PR SHA to today's `expected_sha` input and expect it to select source.
+4. Verify npm version, beta tag, integrity, registry tarball checksum and provenance against that run and candidate. Install the exact version only on approved acceptance instances, complete E/F, then review PR #50 for readiness. Do not move latest, merge, or mark acceptance complete merely because beta publication succeeds.
+
+This is a proposed procedure contingent on the separate workflow enhancement, not a claim that the existing workflow already supports it. If publishing workflow changes are not approved, leave beta.7 prepared but unpublished and keep PR #50 draft; merging prematurely is not a release workaround.

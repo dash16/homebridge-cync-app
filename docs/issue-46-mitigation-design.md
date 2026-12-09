@@ -1,5 +1,7 @@
 # Issue 46 production mitigation design
 
+**Acceptance update for beta.7:** the maintainer reports physical acceptance complete through D4, including resource persistence and lease lifecycle validation. Phase E multi-instance coexistence and Phase F extended soak/credential renewal remain pending. Earlier pending-acceptance statements below describe the implementation review at that time; see the [current acceptance record](issue-46-production-acceptance.md).
+
 Implementation baseline: main 04dadec, branch codex/issue-46-xlink-mitigation. The older investigation branch is preserved and is not merged wholesale. Account isolation, refresh logic, publishing/CI and accessory topology remain intact.
 
 The identity lifecycle uses an independent cryptographically random 16-lowercase-hex resource per platform persistence slot. Child bridge username (case normalized), otherwise platform name (default CyncApp), selects a hashed sidecar filename under homebridge-cync-app/xlink-identities. Scope selects the slot, not the resource value. The value is never derived from account credentials, hostname or hardware identity. No required configuration option is added.

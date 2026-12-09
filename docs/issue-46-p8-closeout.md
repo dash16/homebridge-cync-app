@@ -1,5 +1,7 @@
 # Issue 46 — P8 investigation closeout
 
+**Later production acceptance update:** beta.7 preparation records maintainer-reported completion through D4, including resource identity persistence and lease lifecycle validation. Phase E multi-instance coexistence and Phase F extended soak/credential renewal remain pending. See the [current acceptance record](issue-46-production-acceptance.md); the P8 evidence below remains a historical diagnostic closeout.
+
 The live diagnostic investigation is complete under the maintainer-approved revised criteria. SDK-compatible login with distinct Xlink resources is an experimentally supported mitigation candidate. Actual Homebridge production physical acceptance remains pending. No additional live authentication, subscription or device operations were performed during this closeout.
 
 ## Evidence and limits

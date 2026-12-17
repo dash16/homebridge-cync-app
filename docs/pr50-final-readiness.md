@@ -6,4 +6,6 @@ Reviewed the complete change against main `04dadec`, including account-bound cre
 
 Fresh local validation: 119/119 tests plus lint on Node 22.22.3 and 24.16.0, matching the supported CI matrix (22/24). Build, strict TypeScript noEmit, and pack dry run also passed on Node 24.21.0. Node 20 remains in the declared engine range but outside the existing CI matrix; the actual production child runtime remains an unresolved compatibility observation, not proof of supported-engine validation.
 
+Actual tarball creation and prepare-artifact verification passed using the existing release script and an isolated temporary npm cache (the default cache was not writable). This verifies package metadata, required assets and runtime hashes; it is a local validation artifact only.
+
 Beta.7 metadata and existing main-only Trusted Publishing guards remain intact. Local package validation does not publish or establish registry availability. Final hosted checks must pass on the pushed SHA. Recommend final review and operator-approved merge once hosted checks pass and the documented retention exception and artifact/runtime limitations are accepted. No merge, publish, deployment, restart or live authentication was performed.

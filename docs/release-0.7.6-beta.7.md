@@ -1,6 +1,6 @@
 # 0.7.6-beta.7 — Xlink session extrusion mitigation
 
-This acceptance beta prepares PR #50's mitigation for [Issue #46](https://github.com/dash16/homebridge-cync-app/issues/46) for multi-instance testing. PR #50 remains draft until acceptance is complete. Version preparation does not mean the package has been published or that #46 is resolved. Stable remains 0.7.5.
+This acceptance beta prepares PR #50's mitigation for [Issue #46](https://github.com/dash16/homebridge-cync-app/issues/46) for final review following completed physical acceptance. Version preparation does not mean the package has been published or that #46 is resolved. Stable remains 0.7.5.
 
 ## Changes from beta.6
 
@@ -16,10 +16,10 @@ This release-preparation revision changes version metadata and documentation onl
 
 **Physical acceptance through D4 is complete as reported by the maintainer**, including resource identity persistence and lease lifecycle validation. This record does not add unprovided trial timestamps, operation counts or new independent log verification.
 
-- **Phase E — multi-instance coexistence: pending.** Test independently operating Homebridge installations with distinct resources on the same approved account, both connection orders and official-app activity.
-- **Phase F — extended soak and credential renewal: pending.** Observe sustained control/state synchronization and actual scheduled credential renewal with identity stability and no extrusion/reconnect contention.
+- **Phase E: PASS.** Independent production/development resources; E5 physical and synchronization retest 10/10; E6 approximately 31 minutes with 10/10 heartbeats each.
+- **Phase F: PASS with evidence-retention exception.** December 8–16 observation included successful unattended renewal on both installations. Complete transport history was lost to rotation; continuous connectivity across the full period is not established.
 
-See the [acceptance record and procedure](issue-46-production-acceptance.md), [identity design](issue-46-mitigation-design.md) and [diagnostic evidence](issue-46-p8-closeout.md). Diagnostic concurrency and official-app physical operations do not substitute for these production phases.
+See the [final acceptance record](issue-46-production-acceptance.md) for renewal timestamps, restarts, evidence boundaries and deferred findings. Production validated a verified local PR50 tarball labeled beta.6; beta.7 preparation changed versions and documentation only. No new functional changes are included in closeout.
 
 ## Upgrade and install after publication
 

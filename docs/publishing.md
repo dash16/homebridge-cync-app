@@ -216,3 +216,8 @@ Once that separate path is approved and deployed to main (without merging PR #50
 4. Verify npm version, beta tag, integrity, registry tarball checksum and provenance against that run and candidate. Install the exact version only on approved acceptance instances, complete E/F, then review PR #50 for readiness. Do not move latest, merge, or mark acceptance complete merely because beta publication succeeds.
 
 This is a proposed procedure contingent on the separate workflow enhancement, not a claim that the existing workflow already supports it. If publishing workflow changes are not approved, leave beta.7 prepared but unpublished and keep PR #50 draft; merging prematurely is not a release workaround.
+
+
+## Final PR50 acceptance closeout
+
+E/F acceptance is now complete as recorded in [the acceptance closeout](issue-46-production-acceptance.md), with the explicit Phase F retention exception. The unmerged beta procedure above is historical preparation guidance, not a remaining requirement or authorization to change the workflow. No workflow enhancement is required for ordinary publication after an explicitly approved merge to main. Preserve both main-only job guards, exact dispatch SHA/version selection, immutable artifact verification and OIDC Trusted Publishing. Beta.7 remains prepared and unpublished by this closeout; merge, publication and deployment each require operator approval.

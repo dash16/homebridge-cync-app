@@ -1,3 +1,4 @@
+import { platformResourceScope, XlinkIdentityError } from './cync/xlink-resource.js';
 // src/platform.ts
 import type {
 	API,
@@ -765,6 +766,7 @@ export class CyncAppPlatform implements DynamicPlatformPlugin {
 			},
 			this.api.user.storagePath(),
 			cyncLogger,
+			platformResourceScope(this.config),
 		);
 
 		this.tcpClient = tcpClient;
@@ -783,6 +785,7 @@ export class CyncAppPlatform implements DynamicPlatformPlugin {
 		this.api.on('shutdown', () => {
 			this.shuttingDown = true;
 			this.client.stopTokenRefresh();
+			void this.client.stopTransport().catch(() => this.log.warn('Cync: Xlink shutdown cleanup failed; review local identity storage.'));
 			if (this.startupRetryTimer) {
 				clearTimeout(this.startupRetryTimer);
 				this.startupRetryTimer = null;
@@ -866,30 +869,6 @@ export class CyncAppPlatform implements DynamicPlatformPlugin {
 				cloudConfig.meshes.length,
 			);
 
-			// Ask the CyncClient for the LAN login code derived from stored session.
-			let loginCode: Uint8Array = new Uint8Array();
-			try {
-				loginCode = this.client.getLanLoginCode();
-			} catch (err) {
-				this.log.warn(
-					'Cync: getLanLoginCode() failed: %s',
-					(err as Error).message ?? String(err),
-				);
-			}
-
-			if (loginCode.length > 0) {
-				this.log.info(
-					'Cync: LAN login code available (%d bytes); starting TCP transport…',
-					loginCode.length,
-				);
-
-				await this.client.startTransport(cloudConfig, loginCode);
-			} else {
-				this.log.info(
-					'Cync: LAN login code unavailable; TCP control disabled (cloud-only).',
-				);
-			}
-
 			if (this.shuttingDown) {
 				return;
 			}
@@ -904,6 +883,18 @@ export class CyncAppPlatform implements DynamicPlatformPlugin {
 				accessory.context.cyncAccountUserId = accountUserId;
 			}
 			this.discoverDevices(cloudConfig);
+
+			// REST discovery is useful even while Xlink is unavailable. Transport
+			// owns readiness/recovery and must not trigger another cloud login here.
+			try {
+				await this.client.startTransport(cloudConfig);
+			} catch (err) {
+				if (err instanceof XlinkIdentityError || this.tcpClient.isRecoverySuspended()) {
+					this.log.error('Cync: Xlink initialization suspended. Check identity storage or conflicting instances, then restart the bridge.');
+				} else {
+					this.log.warn('Cync: Xlink unavailable; cloud-discovered accessories are registered. Device control requires authenticated Xlink.');
+				}
+			}
 
 		} catch (err) {
 			this.log.error(

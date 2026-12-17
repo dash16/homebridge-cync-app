@@ -94,6 +94,97 @@ export type LanDeviceUpdateListener = (update: LanDeviceUpdate) => void;
 
 export class TcpClient {
 	private transportMode: TransportMode | null = null;
+	private authenticated = false;
+	private connectGeneration = -1;
+	private readonly openingSockets = new Set<net.Socket>();
+	private authenticationBlocked = false;
+	private recoverySuspended = false;
+	private extrusionCount = 0;
+	private extrusionCooldownUntil = 0;
+	private generation = 0;
+	private authenticationTimeoutMs = 15_000;
+	private extrusionRetryDelayMs = 60_000;
+	private authenticationTimer: NodeJS.Timeout | null = null;
+	private postLoginTimer: NodeJS.Timeout | null = null;
+	private authentication: { socket: net.Socket; resolve: (accepted: boolean) => void } | null = null;
+
+	public isRecoverySuspended(): boolean {
+		return this.authenticationBlocked || this.recoverySuspended || Date.now() < this.extrusionCooldownUntil;
+	}
+
+	private settleAuthentication(accepted: boolean): void {
+		if (this.authenticationTimer) {
+			clearTimeout(this.authenticationTimer); this.authenticationTimer = null;
+		}
+		const pending = this.authentication;
+		this.authentication = null;
+		pending?.resolve(accepted);
+	}
+
+	private handleSessionFrame(type: number, body: Buffer): boolean {
+		const kind = type >> 4;
+		const response = (type & 8) !== 0;
+		if (kind === 1) {
+			if (!response || !this.authentication || this.authentication.socket !== this.socket) {
+				return true;
+			}
+			if (body.length !== 2) {
+				this.log.warn('[Cync TCP] Malformed Xlink login response; connection suspended until restart.');
+				this.authenticationBlocked = true;
+				this.settleAuthentication(false); this.socket?.destroy(); return true;
+			}
+			const status = body[0];
+			if (status === 0) {
+				this.authenticated = true;
+				this.settleAuthentication(true);
+				this.log.debug('[Cync TCP] Xlink login accepted.');
+			} else {
+				this.authenticationBlocked = true;
+				this.log.warn('[Cync TCP] Xlink login rejected (status %d); automatic login attempts suspended until restart or account change.', status);
+				this.settleAuthentication(false); this.socket?.destroy();
+			}
+			return true;
+		}
+		if (kind === 14 && !response) {
+			if (!body.length) {
+				this.log.warn('[Cync TCP] Empty server disconnect frame.'); return true;
+			}
+			const reason = body[0];
+			this.authenticated = false; this.settleAuthentication(false);
+			if (reason === 3) {
+				this.extrusionCount++;
+				if (this.reconnectTimer) {
+					clearTimeout(this.reconnectTimer); this.reconnectTimer = null;
+				}
+				if (this.extrusionCount > 1) {
+					this.recoverySuspended = true;
+					this.log.warn('[Cync TCP] Repeated Xlink extrusion; automatic recovery stopped. '
+						+ 'Check duplicate instances or cloned identity storage, then restart the child bridge.');
+				} else {
+					this.extrusionCooldownUntil = Date.now() + this.extrusionRetryDelayMs;
+					this.log.warn('[Cync TCP] Xlink session displaced (CLOUD_USER_EXTRUSION). '
+						+ 'Check conflicting instances or cloned storage; one recovery attempt follows after a 60-second cooldown.');
+					this.reconnectTimer = setTimeout(() => {
+						this.reconnectTimer = null;
+						if (this.shuttingDown) {
+							return;
+						}
+						this.extrusionCooldownUntil = 0;
+						void this.ensureConnected().then(ok => {
+							if (!ok) {
+								this.scheduleReconnect('recovery transport unavailable');
+							}
+						})
+							.catch(() => this.scheduleReconnect('recovery transport unavailable'));
+					}, this.extrusionRetryDelayMs);
+				}
+			} else {
+				this.log.warn('[Cync TCP] Server disconnected Xlink (reason %d).', reason);
+			}
+			this.socket?.destroy(); return true;
+		}
+		return !this.authenticated;
+	}
 
 	private resetCommandSessionState(reason: string): void {
 		const pendingCount = this.pendingPowerCommands.size;
@@ -478,6 +569,9 @@ export class TcpClient {
 		loginCode: Uint8Array,
 		config: CyncCloudConfig,
 	): Promise<void> {
+		if (this.loginCode && !Buffer.from(this.loginCode).equals(Buffer.from(loginCode))) {
+			await this.disconnect();
+		}
 		this.shuttingDown = false;
 		this.loginCode = loginCode;
 		this.config = config;
@@ -493,7 +587,10 @@ export class TcpClient {
 		// broadcasts and can emit a startup state query (see requestMeshState).
 		// Previously the socket only opened on the first user-initiated SET,
 		// which left HomeKit showing stale "off" state until the user toggled.
-		await this.ensureConnected();
+		const generation = this.generation;
+		if (!await this.ensureConnected() || generation !== this.generation) {
+			throw new Error('Xlink connection is not authenticated');
+		}
 
 	}
 
@@ -524,6 +621,7 @@ export class TcpClient {
 		if (
 			this.socket &&
 			!this.socket.destroyed &&
+			this.authenticated &&
 			this.switchIdToHomeId.size > 0
 		) {
 			this.scheduleMeshStateRefresh('LAN topology applied', 0);
@@ -531,7 +629,10 @@ export class TcpClient {
 	}
 
 	private async ensureConnected(): Promise<boolean> {
-		if (this.socket && !this.socket.destroyed) {
+		if (this.isRecoverySuspended() || this.shuttingDown) {
+			return false;
+		}
+		if (this.socket && !this.socket.destroyed && this.authenticated) {
 			return true;
 		}
 
@@ -541,20 +642,28 @@ export class TcpClient {
 		}
 
 		if (this.connectInFlight) {
+			const pendingGeneration = this.connectGeneration;
 			await this.connectInFlight;
-			return !!(this.socket && !this.socket.destroyed);
+			if (pendingGeneration !== this.generation && !this.shuttingDown) {
+				return this.ensureConnected();
+			}
+			return !!(this.socket && !this.socket.destroyed && this.authenticated);
 		}
 
+		this.connectGeneration = this.generation;
 		this.connectInFlight = this.establishSocket()
 			.finally(() => {
 				this.connectInFlight = null;
 			});
 
 		await this.connectInFlight;
-		return !!(this.socket && !this.socket.destroyed);
+		return !!(this.socket && !this.socket.destroyed && this.authenticated);
 	}
 
 	private scheduleReconnect(reason: string): void {
+		if (this.isRecoverySuspended()) {
+			return;
+		}
 		if (this.shuttingDown) {
 			this.log.debug('[Cync TCP] Not scheduling reconnect (shutting down): %s', reason);
 			return;
@@ -624,7 +733,7 @@ export class TcpClient {
 			return;
 		}
 
-		if (!this.socket || this.socket.destroyed) {
+		if (!this.socket || this.socket.destroyed || !this.authenticated) {
 			this.log.debug('[Cync TCP] Mesh-state refresh skipped; socket unavailable (%s)', reason);
 			return;
 		}
@@ -670,6 +779,8 @@ export class TcpClient {
 		const portTLS = 23779;
 		const portTCP = 23778;
 		const isInitialSocketConnection = !this.hasLoggedInitialSocketConnection;
+		const generation = this.generation;
+		this.authenticated = false;
 
 		if (isInitialSocketConnection) {
 			this.log.info('[Cync TCP] Connecting to %s…', host);
@@ -697,11 +808,17 @@ export class TcpClient {
 					socket = await this.openTlsSocket(host, portTLS, true);
 					this.transportMode = 'tls_strict';
 				} catch {
+					if (this.shuttingDown || generation !== this.generation) {
+						return;
+					}
 					this.log.debug('[Cync TCP] TLS strict failed; trying relaxed TLS…');
 					try {
 						socket = await this.openTlsSocket(host, portTLS, false);
 						this.transportMode = 'tls_relaxed';
 					} catch {
+						if (this.shuttingDown || generation !== this.generation) {
+							return;
+						}
 						this.log.debug('[Cync TCP] TLS relaxed failed; falling back to plain TCP…');
 						socket = await this.openTcpSocket(host, portTCP);
 						this.transportMode = 'tcp';
@@ -709,16 +826,34 @@ export class TcpClient {
 				}
 			}
 		} catch (err) {
-			this.log.error('[Cync TCP] Failed to connect to %s: %s', host, String(err));
+			this.log.error('[Cync TCP] Failed to connect to cloud transport.');
+			this.scheduleReconnect('transport failed');
 			this.socket = null;
 			return;
 		}
 
+		if (this.shuttingDown || generation !== this.generation || socket.destroyed) {
+			socket.destroy(); return;
+		}
 		this.socket = socket;
 		this.attachSocketListeners(this.socket);
 
+		const accepted = new Promise<boolean>(resolve => {
+			this.authentication = { socket, resolve };
+		});
+		this.authenticationTimer = setTimeout(() => {
+			if (this.socket !== socket) {
+				return;
+			}
+			this.log.warn('[Cync TCP] Xlink login timed out; closing unauthenticated connection.');
+			this.settleAuthentication(false); socket.destroy();
+		}, this.authenticationTimeoutMs);
 		if (this.loginCode && this.loginCode.length > 0) {
-			this.socket.write(Buffer.from(this.loginCode));
+			try {
+				this.socket.write(Buffer.from(this.loginCode));
+			} catch {
+				this.settleAuthentication(false); socket.destroy(); return;
+			}
 			if (isInitialSocketConnection) {
 				this.log.info('[Cync TCP] Login code sent (%d bytes).', this.loginCode.length);
 			} else {
@@ -729,6 +864,9 @@ export class TcpClient {
 		}
 		this.hasLoggedInitialSocketConnection = true;
 
+		if (!await accepted || !this.authenticated || socket.destroyed || this.shuttingDown || this.socket !== socket || generation !== this.generation) {
+			return;
+		}
 		this.startHeartbeat();
 		if (this.reconnectTimer) {
 			clearTimeout(this.reconnectTimer);
@@ -759,9 +897,10 @@ export class TcpClient {
 		// Give the server time to finish processing the login write
 		// before we ask it to dump mesh state. Runs on every reconnect, so
 		// HomeKit resyncs after a network blip without user intervention.
-		setTimeout(() => {
+		this.postLoginTimer = setTimeout(() => {
 			if (
 				!this.shuttingDown &&
+				this.authenticated &&
 				this.socket === establishedSocket &&
 				!establishedSocket.destroyed
 			) {
@@ -782,42 +921,45 @@ export class TcpClient {
 		// Note: caller decides whether to destroy()
 	}
 
-	private openTlsSocket(host: string, port: number, strict: boolean): Promise<net.Socket> {
+	private awaitConnection(socket: net.Socket, event: 'connect' | 'secureConnect'): Promise<net.Socket> {
+		this.openingSockets.add(socket);
 		return new Promise((resolve, reject) => {
-			const sock = tls.connect({ host, port, rejectUnauthorized: strict });
-
-			const onError = (err: Error) => {
-				// 'secureConnect' is registered with once(); no need to remove it here.
-				reject(err);
+			let settled = false;
+			const handlers: { timer?: NodeJS.Timeout; connected?: () => void; failed?: () => void } = {};
+			const cleanup = () => {
+				clearTimeout(handlers.timer);
+				if (handlers.connected) {
+					socket.removeListener(event, handlers.connected);
+				}
+				if (handlers.failed) {
+					socket.removeListener('error', handlers.failed); socket.removeListener('close', handlers.failed);
+				}
+				this.openingSockets.delete(socket);
 			};
-
-			const onSecure = () => {
-				sock.removeListener('error', onError);
-				resolve(sock);
+			const connected = () => {
+				if (settled) {
+					return;
+				}
+				settled = true; cleanup(); resolve(socket);
 			};
-
-			sock.once('error', onError);
-			sock.once('secureConnect', onSecure);
+			const failed = () => {
+				if (settled) {
+					return;
+				}
+				settled = true; cleanup(); socket.destroy(); reject(new Error('Xlink transport connection failed'));
+			};
+			handlers.timer = setTimeout(failed, 10_000);
+			handlers.connected = connected; handlers.failed = failed;
+			socket.once(event, connected); socket.once('error', failed); socket.once('close', failed);
 		});
 	}
 
+	private openTlsSocket(host: string, port: number, strict: boolean): Promise<net.Socket> {
+		return this.awaitConnection(tls.connect({ host, port, rejectUnauthorized: strict }), 'secureConnect');
+	}
+
 	private openTcpSocket(host: string, port: number): Promise<net.Socket> {
-		return new Promise((resolve, reject) => {
-			const sock = net.createConnection({ host, port });
-
-			const onError = (err: Error) => {
-				// 'connect' is registered with once(); no need to remove it here.
-				reject(err);
-			};
-
-			const onConnect = () => {
-				sock.removeListener('error', onError);
-				resolve(sock);
-			};
-
-			sock.once('error', onError);
-			sock.once('connect', onConnect);
-		});
+		return this.awaitConnection(net.createConnection({ host, port }), 'connect');
 	}
 
 	private startHeartbeat(): void {
@@ -825,7 +967,7 @@ export class TcpClient {
 			clearInterval(this.heartbeatTimer);
 		}
 		this.heartbeatTimer = setInterval(() => {
-			if (!this.socket || this.socket.destroyed) {
+			if (!this.socket || this.socket.destroyed || !this.authenticated) {
 				return;
 			}
 			this.writeSocket(Buffer.from('d300000000', 'hex'), 'heartbeat');
@@ -950,7 +1092,7 @@ export class TcpClient {
 		}
 
 		const socket = this.socket;
-		if (!socket || socket.destroyed) {
+		if (!socket || socket.destroyed || !this.authenticated) {
 			this.log.warn('[Cync TCP] %s: socket disappeared before command send.', logLabel);
 			return;
 		}
@@ -1286,10 +1428,10 @@ export class TcpClient {
 
 	private async requestMeshState(): Promise<boolean> {
 		const socket = this.socket;
-		if (!socket || socket.destroyed) {
+		if (!socket || socket.destroyed || !this.authenticated) {
 			return false;
 		}
-		const isCurrentSocket = () => this.socket === socket && !socket.destroyed;
+		const isCurrentSocket = () => this.socket === socket && !socket.destroyed && this.authenticated;
 
 		// Topology may not be applied yet if connect() raced ahead of
 		// applyLanTopology(). In that case bail out — applyLanTopology() will
@@ -1756,6 +1898,17 @@ export class TcpClient {
 	public async disconnect(): Promise<void> {
 		this.log.info('[Cync TCP] disconnect() called.');
 		this.shuttingDown = true;
+		this.generation++;
+		for (const opening of this.openingSockets) {
+			opening.destroy();
+		}
+		this.authenticated = false;
+		this.settleAuthentication(false);
+		this.authenticationBlocked = false; this.recoverySuspended = false;
+		this.extrusionCount = 0; this.extrusionCooldownUntil = 0;
+		if (this.postLoginTimer) {
+			clearTimeout(this.postLoginTimer); this.postLoginTimer = null;
+		}
 		this.resetCommandSessionState('establishSocket');
 
 		if (this.reconnectTimer) {
@@ -2108,6 +2261,9 @@ export class TcpClient {
 
 	private attachSocketListeners(socket: net.Socket): void {
 		socket.on('data', (chunk) => {
+			if (this.socket !== socket || socket.destroyed) {
+				return;
+			}
 			// Deep packet debugging only:
 			// this.log.debug(
 			//	'[Cync TCP] RX raw chunk bytes=%d hex=%s',
@@ -2122,6 +2278,17 @@ export class TcpClient {
 		});
 
 		socket.on('close', (hadError) => {
+			if (this.socket !== socket) {
+				return;
+			}
+			this.authenticated = false;
+			this.settleAuthentication(false);
+			if (this.postLoginTimer) {
+				clearTimeout(this.postLoginTimer); this.postLoginTimer = null;
+			}
+			if (this.meshStateRefreshTimer) {
+				clearTimeout(this.meshStateRefreshTimer); this.meshStateRefreshTimer = null;
+			}
 			this.log.debug(
 				'[Cync TCP] Socket closed%s.',
 				hadError ? ' after error' : '',
@@ -2145,13 +2312,17 @@ export class TcpClient {
 			this.scheduleReconnect(hadError ? 'socket closed after error' : 'socket closed');
 		});
 
-		socket.on('error', (err) => {
-			this.log.error('[Cync TCP] Socket error:', String(err));
+		socket.on('error', () => {
+			if (this.socket !== socket) {
+				return;
+			}
+			this.log.error('[Cync TCP] Cloud transport error.');
+			this.authenticated = false; this.settleAuthentication(false); socket.destroy();
 		});
 	}
 
 	private writeSocket(packet: Buffer, label: string): void {
-		if (!this.socket || this.socket.destroyed) {
+		if (!this.socket || this.socket.destroyed || !this.authenticated) {
 			if (ROUTINE_SOCKET_WRITE_LABELS.has(label)) {
 				this.log.debug('[Cync TCP] %s: socket not available for write.', label);
 			} else {
@@ -2175,12 +2346,21 @@ export class TcpClient {
 			const type = this.readBuffer.readUInt8(0);
 			const len = this.readBuffer.readUInt32BE(1);
 			const total = 5 + len;
+			if (len > 1024 * 1024) {
+				this.log.warn('[Cync TCP] Invalid cloud frame length; connection closed.');
+				this.authenticationBlocked = true; this.settleAuthentication(false);
+				this.readBuffer = Buffer.alloc(0); this.socket?.destroy(); return;
+			}
 
 			if (this.readBuffer.length < total) {
 				return;
 			}
 
 			const body = this.readBuffer.subarray(5, total);
+			this.readBuffer = this.readBuffer.subarray(total);
+			if (this.handleSessionFrame(type, body)) {
+				continue;
+			}
 
 			// Debug log with full hex dump so we can reverse-engineer the protocol
 			this.log.debug(
@@ -2246,7 +2426,6 @@ export class TcpClient {
 				this.handleIncomingFrame(body, type);
 			}
 
-			this.readBuffer = this.readBuffer.subarray(total);
 		}
 	}
 

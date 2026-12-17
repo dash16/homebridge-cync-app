@@ -1,0 +1,11 @@
+# PR50 final readiness — December 16, 2026
+
+Acceptance: A–D through D4 PASS (maintainer-reported), E PASS, F PASS with explicit evidence-retention exception. See [the complete evidence record](issue-46-production-acceptance.md). No repeated soak is required solely for lost logs. Follow-up [#51](https://github.com/dash16/homebridge-cync-app/issues/51) covers logging and retention; existing #35/#5 were reviewed before opening this narrower issue.
+
+Reviewed the complete change against main `04dadec`, including account-bound credential restoration, SDK login, private persistent resources and leases, authenticated readiness gates, one 60-second extrusion retry then suspension, and shutdown/account-change generation guards. No functional changes are introduced by closeout. `5b5fea3` differs from implementation `65a5ab1` only in documentation and package version metadata; source, tests and workflows are identical. Production's verified local beta.6 tarball is operator-attested to contain PR50 implementation. Its original artifact/hash is not available in this checkout, so independent byte-for-byte deployed-artifact equivalence cannot be established here.
+
+Fresh local validation: 119/119 tests plus lint on Node 22.22.3 and 24.16.0, matching the supported CI matrix (22/24). Build, strict TypeScript noEmit, and pack dry run also passed on Node 24.21.0. Node 20 remains in the declared engine range but outside the existing CI matrix; the actual production child runtime remains an unresolved compatibility observation, not proof of supported-engine validation.
+
+Actual tarball creation and prepare-artifact verification passed using the existing release script and an isolated temporary npm cache (the default cache was not writable). This verifies package metadata, required assets and runtime hashes; it is a local validation artifact only.
+
+Beta.7 metadata and existing main-only Trusted Publishing guards remain intact. Local package validation does not publish or establish registry availability. Final hosted checks must pass on the pushed SHA. Recommend final review and operator-approved merge once hosted checks pass and the documented retention exception and artifact/runtime limitations are accepted. No merge, publish, deployment, restart or live authentication was performed.

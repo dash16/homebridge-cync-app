@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.6-beta.7 — Xlink session extrusion mitigation (#46)
+
+Prepare an acceptance beta with SDK-compatible Xlink login and a persistent random resource per independently operating platform. Require successful Xlink authentication before commands, state requests and heartbeat; handle explicit extrusion with one cooldown retry followed by suspension on repeated extrusion. Preserve REST discovery and accessory registration during Xlink failure, support account-bound authorize-only stored tokens, and select deterministic resource slots with fail-closed duplicate handling.
+
+Physical acceptance through D4 and Phase E coexistence passed. Phase F passed with a documented transport evidence-retention exception; both installations completed unattended credential renewal during December 8–16 observation. See the acceptance record for evidence limits and deferred findings. This closeout changes documentation only; account binding, accessory identities, heartbeat and TLS policy are retained.
+
+See [beta.7 release notes](docs/release-0.7.6-beta.7.md) and the [acceptance status and remaining procedure](docs/issue-46-production-acceptance.md). Publication is not implied by the version bump; the current main-only Trusted Publishing workflow cannot publish this unmerged PR revision without a separately reviewed release-path change.
+
 ## 0.7.6-beta.6 — Account switching (part of #46)
 
 Bind saved sessions to the authenticated email and reject mismatched or unbound legacy credentials before runtime restore, refresh, or UI discovery. Legacy sessions require one fresh sign-in. Preserve device show settings on sign-out and accessory identities for shared devices with unchanged home/device IDs. Document account switching and the optional invited-account mitigation reported in [#46](https://github.com/dash16/homebridge-cync-app/issues/46). The underlying Xlink/session conflict remains under investigation; #46 is only partially addressed.

@@ -217,7 +217,7 @@ export class TcpClient {
 		this.controllerToDevice.set(controllerId, deviceId);
 	}
 	private preferredControllerByDevice = new Map<string, number>();
-	private commandChain: Promise<void> = Promise.resolve();
+	private readonly commandChains = new Map<string, Promise<void>>();
 	private homeDevices: Record<string, string[]> = {};
 	private switchIdToHomeId = new Map<number, string>();
 	private readonly log: CyncLogger;
@@ -329,31 +329,18 @@ export class TcpClient {
 		}
 	}
 
-	private enqueueCommand<T>(fn: () => Promise<T>): Promise<T> {
-		let resolveWrapper: (value: T | PromiseLike<T>) => void;
-		let rejectWrapper: (reason?: unknown) => void;
-
-		const p = new Promise<T>((resolve, reject) => {
-			resolveWrapper = resolve;
-			rejectWrapper = reject;
+	private enqueueCommand<T>(deviceId: string, fn: () => Promise<T>): Promise<T> {
+		// Keep every command family ordered for a bulb, while other bulbs can send
+		// during its rejection window. Socket writes and sequence allocation are synchronous.
+		const result = (this.commandChains.get(deviceId) ?? Promise.resolve()).then(fn);
+		const tail = result.then(() => {}, () => {}).then(() => {
+			// An older completion must not remove a newer queued command.
+			if (this.commandChains.get(deviceId) === tail) {
+				this.commandChains.delete(deviceId);
+			}
 		});
-
-		// Chain onto the existing promise
-		this.commandChain = this.commandChain
-			.then(async () => {
-				try {
-					const result = await fn();
-					resolveWrapper(result);
-				} catch (err) {
-					rejectWrapper(err);
-				}
-			})
-			.catch(() => {
-				// Swallow errors in the chain so a failed command
-				// doesn't permanently block the queue.
-			});
-
-		return p;
+		this.commandChains.set(deviceId, tail);
+		return result;
 	}
 
 	private parseSwitchStateFrame(frame: Buffer): {
@@ -1519,7 +1506,7 @@ export class TcpClient {
 		deviceId: string,
 		showIndex: number,
 	): Promise<boolean> {
-		return this.enqueueCommand(async () => {
+		return this.enqueueCommand(deviceId, async () => {
 			if (!this.config) {
 				this.log.warn('[Cync TCP] activateLightShow: no config available.');
 				return false;
@@ -1598,7 +1585,7 @@ export class TcpClient {
 	}
 
 	public async exitRunMode(deviceId: string): Promise<boolean> {
-		return this.enqueueCommand(async () => {
+		return this.enqueueCommand(deviceId, async () => {
 			if (!this.config) {
 				this.log.warn('[Cync TCP] exitRunMode: no config available.');
 				return false;
@@ -1662,7 +1649,7 @@ export class TcpClient {
 		deviceId: string,
 		showIndex: number,
 	): Promise<boolean> {
-		return this.enqueueCommand(async () => {
+		return this.enqueueCommand(deviceId, async () => {
 			if (!this.config) {
 				this.log.warn('[Cync TCP] activateMusicShow: no config available.');
 				return false;
@@ -1744,7 +1731,7 @@ export class TcpClient {
 		deviceId: string,
 		schemeIndex: number,
 	): Promise<boolean> {
-		return this.enqueueCommand(async () => {
+		return this.enqueueCommand(deviceId, async () => {
 			if (!this.config) {
 				this.log.warn('[Cync TCP] activateMultiColorScheme: no config available.');
 				return false;
@@ -1964,7 +1951,7 @@ export class TcpClient {
 		deviceId: string,
 		params: { on: boolean },
 	): Promise<void> {
-		return this.enqueueCommand(async () => {
+		return this.enqueueCommand(deviceId, async () => {
 			if (!this.config) {
 				this.log.warn('[Cync TCP] No config available.');
 				return;
@@ -2019,7 +2006,7 @@ export class TcpClient {
 		params: { mired: number; brightnessPct?: number; ctMinMired?: number; ctMaxMired?: number; invertTone?: boolean },
 		_deviceType?: number,
 	): Promise<void> {
-		return this.enqueueCommand(async () => {
+		return this.enqueueCommand(deviceId, async () => {
 			void _deviceType;
 			if (!this.config) {
 				this.log.warn('[Cync TCP] setColorTemperature: no config available.');
@@ -2098,7 +2085,7 @@ export class TcpClient {
 			rgb?: { r: number; g: number; b: number };
 		},
 	): Promise<void> {
-		return this.enqueueCommand(async () => {
+		return this.enqueueCommand(deviceId, async () => {
 			void _deviceType;
 			if (!this.config) {
 				this.log.warn('[Cync TCP] setBrightness: no config available.');
@@ -2172,7 +2159,7 @@ export class TcpClient {
 		brightnessPct?: number,
 		_deviceType?: number,
 	): Promise<void> {
-		return this.enqueueCommand(async () => {
+		return this.enqueueCommand(deviceId, async () => {
 			void _deviceType;
 			if (!this.config) {
 				this.log.warn('[Cync TCP] setColor: no config available.');

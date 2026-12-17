@@ -128,6 +128,7 @@ test('missing feedback is diagnostic only and does not retry or reject a complet
 
 // September 14, 13:08:55: observed setter order; subsecond arrival times were not logged.
 // Same input as the beta.7 baseline: previously 15 packets over 4200 ms.
+// Issue 45: independent bulbs now send in the same batching window.
 test('Issue 41 scene replay: 15 setters consolidate into five ON commands', async t => {
 	t.mock.timers.enable({ apis: ['setTimeout'] });
 	const client = new TcpClient(log);
@@ -173,9 +174,9 @@ test('Issue 41 scene replay: 15 setters consolidate into five ON commands', asyn
 	await Promise.all(pending);
 	assert.equal(packets.length, 5);
 	assert.deepEqual(packets.map(p => p.mesh), [157,137,53,224,54]);
-	assert.deepEqual(packets.map(p => p.ms), [50,350,650,950,1250]);
+	assert.deepEqual(packets.map(p => p.ms), [50,50,50,50,50]);
 	assert.ok(packets.every(p => p.on && p.brightness === 100));
-	t.diagnostic('5 packets over 1200 simulated ms; Light 1 ON at 1250 ms including batching; no intermediate OFF packets.');
+	t.diagnostic('5 packets in the same simulated 50 ms batch; no intermediate OFF packets.');
 });
 
 async function flushMicrotasks() {

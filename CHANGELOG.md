@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Send commands to different devices concurrently to reduce room and scene ripple (#45). Keep power, brightness, color, and show commands ordered per device, with the existing 300 ms controller-rejection window, 50 ms light batching window, and 500 ms brightness-restore delay. The five-bulb simulated scene replay now sends all five packets at 50 ms instead of spreading them across 1.2 seconds; physical bulb acceptance remains pending.
+
 ## 0.7.6-beta.7 — Xlink session extrusion mitigation (#46)
 
 Prepare an acceptance beta with SDK-compatible Xlink login and a persistent random resource per independently operating platform. Require successful Xlink authentication before commands, state requests and heartbeat; handle explicit extrusion with one cooldown retry followed by suspension on repeated extrusion. Preserve REST discovery and accessory registration during Xlink failure, support account-bound authorize-only stored tokens, and select deterministic resource slots with fail-closed duplicate handling.

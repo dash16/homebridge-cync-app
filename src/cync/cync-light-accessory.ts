@@ -214,6 +214,21 @@ export function configureCyncLightAccessory(
 		});
 	}
 
+	function selectHueSaturationMode(cyncMeta: NonNullable<CyncAccessoryContext['cync']>): void {
+		// Zero saturation requests the dedicated white LEDs when available.
+		// Keep hue intact: a companion saturation write may still select color
+		// before the fixed batching window closes.
+		const supportsCt = apkProfile?.supportsCt ?? cyncMeta.capabilities?.supportsCt;
+		if (cyncMeta.saturation === 0 && supportsCt) {
+			cyncMeta.colorActive = false;
+			const cached = cyncMeta.colorTemperature;
+			cyncMeta.colorTemperature = typeof cached === 'number' && Number.isFinite(cached)
+				? clampNumber(cached, ctMinMired, ctMaxMired) : 370;
+		} else {
+			cyncMeta.colorActive = true;
+		}
+	}
+
 	let pendingPowerOnRestore: { brightness: number; commandId: number } | undefined;
 
 	// ----- On/Off -----
@@ -521,7 +536,7 @@ export function configureCyncLightAccessory(
 			cyncMeta.hue = hue;
 			cyncMeta.saturation = saturation;
 			cyncMeta.rgb = rgb;
-			cyncMeta.colorActive = true;
+			selectHueSaturationMode(cyncMeta);
 			cyncMeta.on = brightness > 0;
 			cyncMeta.brightness = brightness;
 			if (brightness > 0) {
@@ -702,7 +717,7 @@ export function configureCyncLightAccessory(
 			cyncMeta.hue = hue;
 			cyncMeta.saturation = saturation;
 			cyncMeta.rgb = rgb;
-			cyncMeta.colorActive = true;
+			selectHueSaturationMode(cyncMeta);
 			cyncMeta.on = brightness > 0;
 			cyncMeta.brightness = brightness;
 			if (brightness > 0) {

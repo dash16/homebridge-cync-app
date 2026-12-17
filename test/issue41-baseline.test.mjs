@@ -44,9 +44,9 @@ function light(options = {}) {
 		HapStatusError: Error, HAPStatus: { SERVICE_COMMUNICATION_FAILURE: -70402 } } };
 	configureCyncLightAccessory({ api, log, tcpClient, markDeviceSeen() {}, startPollingDevice() {}, registerAccessoryForDevice() {},
 		isDeviceProbablyOffline: () => false },
-	{ id: 'home' }, { device_id: id, mesh_id: Number(id), raw: { deviceType: 42 } },
+	{ id: 'home' }, { device_id: id, mesh_id: Number(id), raw: { deviceType: options.deviceType ?? 42 } },
 	{ context, getService: key => key === 'light' ? service : undefined }, 'test light', id);
-	return { sent, set: (key,value) => service.getCharacteristic(key).set(value) };
+	return { sent, context, set: (key,value) => service.getCharacteristic(key).set(value) };
 }
 test('ON followed immediately by CT restores nonzero brightness from the OFF cache', async () => {
 	const h = light();
@@ -251,4 +251,78 @@ test('standalone power retains the power packet path', async t => {
 	t.mock.timers.tick(50);
 	await off;
 	assert.deepEqual(calls, [{ on: true }, { on: false }]);
+});
+
+for (const sequence of [
+	[['Saturation', 0], ['On', true], ['Brightness', 100], ['Hue', 0]],
+	[['On', true], ['Brightness', 100], ['Hue', 240], ['Saturation', 0]],
+	[['Brightness', 100], ['Saturation', 0], ['Hue', 0], ['On', true]],
+]) {
+	test(`issue 47 white scene sends one CT command: ${JSON.stringify(sequence)}`, async t => {
+		t.mock.timers.enable({ apis: ['setTimeout'] });
+		const h = light({ deviceType: 101 });
+		const pending = sequence.map(([key, value]) => h.set(key, value));
+		t.mock.timers.tick(50);
+		await Promise.all(pending);
+		assert.equal(h.sent.length, 1);
+		assert.equal(h.sent[0].mired, 370);
+		assert.equal(h.sent[0].brightnessPct, 100);
+		assert.equal(h.context.cync.colorActive, false);
+	});
+}
+
+for (const sequence of [
+	[['Hue', 120], ['Saturation', 100]],
+	[['Saturation', 100], ['Hue', 120]],
+]) {
+	test(`issue 47 white to color preserves companion hue: ${JSON.stringify(sequence)}`, async t => {
+		t.mock.timers.enable({ apis: ['setTimeout'] });
+		const calls = [];
+		const h = light({ deviceType: 101, state: { on: true, brightness: 100, saturation: 0,
+			colorActive: false, colorTemperature: 300 }, client: {
+			setColor: async (_, rgb, brightness) => calls.push({ rgb, brightness }),
+			setColorTemperature: async () => assert.fail('intermediate white must be batched away'),
+		} });
+		const pending = sequence.map(([key, value]) => h.set(key, value));
+		t.mock.timers.tick(50);
+		await Promise.all(pending);
+		assert.deepEqual(calls, [{ rgb: { r: 0, g: 255, b: 0 }, brightness: 100 }]);
+	});
+}
+
+for (const [cached, expected] of [[300, 300], [NaN, 370], [900, 500]]) {
+	test(`issue 47 saturation alone restores bounded white temperature ${cached}`, async t => {
+		t.mock.timers.enable({ apis: ['setTimeout'] });
+		const h = light({ deviceType: 101, state: { on: true, brightness: 65,
+			colorActive: true, saturation: 100, colorTemperature: cached } });
+		const pending = h.set('Saturation', 0);
+		t.mock.timers.tick(50);
+		await pending;
+		assert.equal(h.sent[0].mired, expected);
+		assert.equal(h.sent[0].brightnessPct, 65);
+	});
+}
+
+test('issue 47 white mapping preserves explicit OFF in the same burst', async t => {
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	const h = light({ deviceType: 101, state: { on: true, brightness: 100 } });
+	const pending = [h.set('On', false), h.set('Hue', 0), h.set('Saturation', 0)];
+	t.mock.timers.tick(50);
+	await Promise.all(pending);
+	assert.equal(h.sent.length, 1);
+	assert.equal(h.sent[0].brightnessPct, 0);
+	assert.equal(h.context.cync.on, false);
+});
+
+test('issue 47 does not invent CT support for unknown devices', async t => {
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	const calls = [];
+	const h = light({ deviceType: 99999, state: { on: true, brightness: 100 }, client: {
+		setColor: async (_, rgb) => calls.push(rgb),
+		setColorTemperature: async () => assert.fail('unknown CT capability'),
+	} });
+	const pending = h.set('Saturation', 0);
+	t.mock.timers.tick(50);
+	await pending;
+	assert.deepEqual(calls, [{ r: 255, g: 255, b: 255 }]);
 });

@@ -1,0 +1,145 @@
+{
+  "schemaVersion": 1,
+  "name": "Off On100 then stale brightness and power flapping",
+  "provenance": {
+    "kind": "reconstructed",
+    "source": "https://github.com/dash16/homebridge-cync-app/pull/52#issuecomment-7924274333",
+    "timing": "Synthetic event times; report has no subsecond trace. Not a captured hardware timeline."
+  },
+  "devices": [
+    {
+      "id": "a",
+      "deviceType": 101,
+      "state": {}
+    }
+  ],
+  "controlledTransport": false,
+  "events": [
+    {
+      "atMs": 0,
+      "order": 0,
+      "kind": "write",
+      "device": "a",
+      "characteristic": "Brightness",
+      "value": 0
+    },
+    {
+      "atMs": 60,
+      "order": 0,
+      "kind": "write",
+      "device": "a",
+      "characteristic": "On",
+      "value": true
+    },
+    {
+      "atMs": 60,
+      "order": 1,
+      "kind": "write",
+      "device": "a",
+      "characteristic": "Brightness",
+      "value": 100
+    },
+    {
+      "atMs": 150,
+      "order": 0,
+      "kind": "lan",
+      "device": "a",
+      "update": {
+        "brightnessPct": 8
+      }
+    },
+    {
+      "atMs": 160,
+      "order": 0,
+      "kind": "write",
+      "device": "a",
+      "characteristic": "Hue",
+      "value": 251
+    },
+    {
+      "atMs": 160,
+      "order": 1,
+      "kind": "write",
+      "device": "a",
+      "characteristic": "Saturation",
+      "value": 5
+    },
+    {
+      "atMs": 200,
+      "order": 0,
+      "kind": "lan",
+      "device": "a",
+      "update": {
+        "on": false
+      }
+    },
+    {
+      "atMs": 210,
+      "order": 0,
+      "kind": "checkpoint",
+      "name": "stale"
+    },
+    {
+      "atMs": 400,
+      "order": 0,
+      "kind": "lan",
+      "device": "a",
+      "update": {
+        "on": true
+      }
+    },
+    {
+      "atMs": 800,
+      "order": 0,
+      "kind": "lan",
+      "device": "a",
+      "update": {
+        "on": false
+      }
+    },
+    {
+      "atMs": 1200,
+      "order": 0,
+      "kind": "lan",
+      "device": "a",
+      "update": {
+        "on": true
+      }
+    },
+    {
+      "atMs": 31000,
+      "order": 0,
+      "kind": "checkpoint",
+      "name": "persistent"
+    }
+  ],
+  "checks": [
+    {
+      "checkpoint": "stale",
+      "path": "devices.a.cache.brightness",
+      "value": 8
+    },
+    {
+      "checkpoint": "stale",
+      "path": "sends.2.args.1",
+      "value": 8
+    },
+    {
+      "checkpoint": "persistent",
+      "path": "devices.a.cache.brightness",
+      "value": 8
+    }
+  ],
+  "expectedFailures": [
+    {
+      "checkpoint": "stale",
+      "description": "Stale observed brightness must not contaminate the newer requested brightness while unresolved",
+      "checks": [
+        {
+          "path": "devices.a.cache.brightness",
+          "value": 100
+        }
+      ]
+    }
+  ]
+}

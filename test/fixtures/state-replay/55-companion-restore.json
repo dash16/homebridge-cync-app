@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "name": "On companion 100 is suppressed by existing brightness restoration",
+  "provenance": {
+    "kind": "synthetic",
+    "source": "https://github.com/dash16/homebridge-cync-app/pull/52#issuecomment-7924274333",
+    "timing": "Synthetic event times; report has no subsecond trace. Not a captured hardware timeline."
+  },
+  "devices": [
+    {
+      "id": "a",
+      "state": {
+        "on": true,
+        "brightness": 8,
+        "lastNonZeroBrightness": 8
+      }
+    }
+  ],
+  "controlledTransport": false,
+  "events": [
+    {
+      "atMs": 0,
+      "order": 0,
+      "kind": "write",
+      "device": "a",
+      "characteristic": "Brightness",
+      "value": 0
+    },
+    {
+      "atMs": 60,
+      "order": 0,
+      "kind": "write",
+      "device": "a",
+      "characteristic": "On",
+      "value": true
+    },
+    {
+      "atMs": 60,
+      "order": 1,
+      "kind": "write",
+      "device": "a",
+      "characteristic": "Brightness",
+      "value": 100
+    },
+    {
+      "atMs": 60,
+      "order": 2,
+      "kind": "checkpoint",
+      "name": "suppressed"
+    },
+    {
+      "atMs": 611,
+      "order": 0,
+      "kind": "checkpoint",
+      "name": "restored"
+    }
+  ],
+  "checks": [
+    {
+      "checkpoint": "suppressed",
+      "path": "devices.a.cache.brightness",
+      "value": 8
+    },
+    {
+      "checkpoint": "suppressed",
+      "path": "devices.a.values.Brightness",
+      "value": 8
+    },
+    {
+      "checkpoint": "restored",
+      "path": "sends.2.kind",
+      "value": "brightness"
+    },
+    {
+      "checkpoint": "restored",
+      "path": "sends.2.atMs",
+      "value": 610
+    },
+    {
+      "checkpoint": "restored",
+      "path": "devices.a.cache.brightness",
+      "value": 8
+    }
+  ],
+  "expectedFailures": []
+}

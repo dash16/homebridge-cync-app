@@ -1,0 +1,196 @@
+{
+  "schemaVersion": 1,
+  "name": "Grouped power brightness and mode writes remain per device",
+  "provenance": {
+    "kind": "synthetic",
+    "source": "https://github.com/dash16/homebridge-cync-app/pull/52#issuecomment-7924274333",
+    "timing": "Synthetic event times; report has no subsecond trace. Not a captured hardware timeline."
+  },
+  "devices": [
+    {
+      "id": "a",
+      "state": {}
+    },
+    {
+      "id": "b",
+      "state": {}
+    },
+    {
+      "id": "c",
+      "state": {}
+    }
+  ],
+  "controlledTransport": false,
+  "events": [
+    {
+      "atMs": 0,
+      "order": 0,
+      "kind": "write",
+      "device": "a",
+      "characteristic": "Brightness",
+      "value": 0
+    },
+    {
+      "atMs": 0,
+      "order": 1,
+      "kind": "write",
+      "device": "b",
+      "characteristic": "Brightness",
+      "value": 0
+    },
+    {
+      "atMs": 0,
+      "order": 2,
+      "kind": "write",
+      "device": "c",
+      "characteristic": "Brightness",
+      "value": 0
+    },
+    {
+      "atMs": 60,
+      "order": 0,
+      "kind": "write",
+      "device": "a",
+      "characteristic": "On",
+      "value": true
+    },
+    {
+      "atMs": 60,
+      "order": 1,
+      "kind": "write",
+      "device": "a",
+      "characteristic": "Brightness",
+      "value": 100
+    },
+    {
+      "atMs": 60,
+      "order": 2,
+      "kind": "write",
+      "device": "b",
+      "characteristic": "On",
+      "value": true
+    },
+    {
+      "atMs": 60,
+      "order": 3,
+      "kind": "write",
+      "device": "b",
+      "characteristic": "Brightness",
+      "value": 100
+    },
+    {
+      "atMs": 60,
+      "order": 4,
+      "kind": "write",
+      "device": "c",
+      "characteristic": "On",
+      "value": true
+    },
+    {
+      "atMs": 60,
+      "order": 5,
+      "kind": "write",
+      "device": "c",
+      "characteristic": "Brightness",
+      "value": 100
+    },
+    {
+      "atMs": 150,
+      "order": 0,
+      "kind": "lan",
+      "device": "b",
+      "update": {
+        "brightnessPct": 8,
+        "on": false
+      }
+    },
+    {
+      "atMs": 200,
+      "order": 0,
+      "kind": "write",
+      "device": "b",
+      "characteristic": "Hue",
+      "value": 251
+    },
+    {
+      "atMs": 200,
+      "order": 1,
+      "kind": "write",
+      "device": "b",
+      "characteristic": "Saturation",
+      "value": 5
+    },
+    {
+      "atMs": 200,
+      "order": 2,
+      "kind": "write",
+      "device": "c",
+      "characteristic": "ColorTemperature",
+      "value": 300
+    },
+    {
+      "atMs": 251,
+      "order": 0,
+      "kind": "checkpoint",
+      "name": "independent"
+    },
+    {
+      "atMs": 500,
+      "order": 0,
+      "kind": "lan",
+      "device": "a",
+      "update": {
+        "on": false
+      }
+    },
+    {
+      "atMs": 501,
+      "order": 0,
+      "kind": "checkpoint",
+      "name": "external-off"
+    }
+  ],
+  "checks": [
+    {
+      "checkpoint": "independent",
+      "path": "devices.a.cache.brightness",
+      "value": 100
+    },
+    {
+      "checkpoint": "independent",
+      "path": "devices.b.cache.brightness",
+      "value": 8
+    },
+    {
+      "checkpoint": "independent",
+      "path": "devices.c.cache.brightness",
+      "value": 100
+    },
+    {
+      "checkpoint": "independent",
+      "path": "devices.a.cache.on",
+      "value": true
+    },
+    {
+      "checkpoint": "independent",
+      "path": "devices.c.cache.colorActive",
+      "value": false
+    },
+    {
+      "checkpoint": "independent",
+      "path": "devices.b.cache.colorActive",
+      "value": true
+    },
+    {
+      "checkpoint": "external-off",
+      "path": "devices.a.cache.on",
+      "value": false
+    },
+    {
+      "checkpoint": "external-off",
+      "path": "devices.c.cache.on",
+      "value": true
+    }
+  ],
+  "expectedFailures": []
+}

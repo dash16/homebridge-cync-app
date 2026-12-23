@@ -1,0 +1,95 @@
+{
+  "schemaVersion": 1,
+  "name": "Disconnected send fails, reconnect admits external reports",
+  "provenance": {
+    "kind": "synthetic",
+    "source": "https://github.com/dash16/homebridge-cync-app/pull/52#issuecomment-7924274333",
+    "timing": "Synthetic event times; report has no subsecond trace. Not a captured hardware timeline."
+  },
+  "devices": [
+    {
+      "id": "a",
+      "deviceType": 101,
+      "state": {}
+    }
+  ],
+  "controlledTransport": false,
+  "events": [
+    {
+      "atMs": 0,
+      "order": 0,
+      "kind": "disconnect"
+    },
+    {
+      "atMs": 10,
+      "order": 0,
+      "kind": "write",
+      "device": "a",
+      "characteristic": "Hue",
+      "value": 120
+    },
+    {
+      "atMs": 60,
+      "order": 0,
+      "kind": "checkpoint",
+      "name": "failed"
+    },
+    {
+      "atMs": 100,
+      "order": 0,
+      "kind": "reconnect"
+    },
+    {
+      "atMs": 110,
+      "order": 0,
+      "kind": "lan",
+      "device": "a",
+      "update": {
+        "on": false,
+        "brightnessPct": 0
+      }
+    },
+    {
+      "atMs": 120,
+      "order": 0,
+      "kind": "lan",
+      "device": "a",
+      "update": {
+        "rgb": {
+          "r": 0,
+          "g": 0,
+          "b": 255
+        }
+      }
+    },
+    {
+      "atMs": 120,
+      "order": 1,
+      "kind": "checkpoint",
+      "name": "resynced"
+    }
+  ],
+  "checks": [
+    {
+      "checkpoint": "failed",
+      "path": "operations.0.status",
+      "value": "rejected"
+    },
+    {
+      "checkpoint": "failed",
+      "path": "sends.0.status",
+      "value": "rejected"
+    },
+    {
+      "checkpoint": "resynced",
+      "path": "devices.a.cache.on",
+      "value": false
+    },
+    {
+      "checkpoint": "resynced",
+      "path": "devices.a.getters.Hue",
+      "value": 240
+    }
+  ],
+  "expectedFailures": []
+}

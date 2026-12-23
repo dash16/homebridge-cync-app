@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "name": "Controlled late failure of an old send does not revert newer setter state",
+  "provenance": {
+    "kind": "synthetic",
+    "source": "https://github.com/dash16/homebridge-cync-app/pull/52#issuecomment-7924274333",
+    "timing": "Synthetic event times; report has no subsecond trace. Not a captured hardware timeline."
+  },
+  "devices": [
+    {
+      "id": "a",
+      "deviceType": 101,
+      "state": {}
+    }
+  ],
+  "controlledTransport": true,
+  "events": [
+    {
+      "atMs": 0,
+      "order": 0,
+      "kind": "write",
+      "device": "a",
+      "characteristic": "Hue",
+      "value": 30
+    },
+    {
+      "atMs": 100,
+      "order": 0,
+      "kind": "write",
+      "device": "a",
+      "characteristic": "Hue",
+      "value": 240
+    },
+    {
+      "atMs": 160,
+      "order": 0,
+      "kind": "resolve",
+      "send": 1
+    },
+    {
+      "atMs": 200,
+      "order": 0,
+      "kind": "reject",
+      "send": 0
+    },
+    {
+      "atMs": 201,
+      "order": 0,
+      "kind": "checkpoint",
+      "name": "complete"
+    }
+  ],
+  "checks": [
+    {
+      "checkpoint": "complete",
+      "path": "operations.0.status",
+      "value": "rejected"
+    },
+    {
+      "checkpoint": "complete",
+      "path": "operations.1.status",
+      "value": "resolved"
+    },
+    {
+      "checkpoint": "complete",
+      "path": "devices.a.cache.hue",
+      "value": 240
+    }
+  ],
+  "expectedFailures": []
+}

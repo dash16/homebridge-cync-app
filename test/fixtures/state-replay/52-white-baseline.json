@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "name": "Zero saturation distinguishes PR52 head from its base",
+  "provenance": {
+    "kind": "synthetic",
+    "source": "https://github.com/dash16/homebridge-cync-app/pull/52#issuecomment-7924274333",
+    "timing": "Synthetic event times; report has no subsecond trace. Not a captured hardware timeline."
+  },
+  "devices": [
+    {
+      "id": "a",
+      "deviceType": 101,
+      "state": {}
+    }
+  ],
+  "controlledTransport": false,
+  "events": [
+    {
+      "atMs": 0,
+      "order": 0,
+      "kind": "write",
+      "device": "a",
+      "characteristic": "Saturation",
+      "value": 0
+    },
+    {
+      "atMs": 0,
+      "order": 1,
+      "kind": "write",
+      "device": "a",
+      "characteristic": "On",
+      "value": true
+    },
+    {
+      "atMs": 0,
+      "order": 2,
+      "kind": "write",
+      "device": "a",
+      "characteristic": "Brightness",
+      "value": 100
+    },
+    {
+      "atMs": 0,
+      "order": 3,
+      "kind": "write",
+      "device": "a",
+      "characteristic": "Hue",
+      "value": 0
+    },
+    {
+      "atMs": 51,
+      "order": 0,
+      "kind": "checkpoint",
+      "name": "white"
+    }
+  ],
+  "checks": [],
+  "expectedFailures": [],
+  "revisionChecks": {
+    "base": [
+      {
+        "checkpoint": "white",
+        "path": "sends.0.kind",
+        "value": "rgb"
+      }
+    ],
+    "pr52": [
+      {
+        "checkpoint": "white",
+        "path": "sends.0.kind",
+        "value": "ct"
+      }
+    ]
+  }
+}

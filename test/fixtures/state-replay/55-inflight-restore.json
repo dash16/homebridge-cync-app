@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
   "scenarioId": "SR-55-04",
-  "disposition": "expected-contract-failure",
+  "disposition": "passing-contract",
   "comparison": "same-on-base-and-pr52",
-  "name": "In-flight restore completion after newer OFF mutates brightness",
+  "name": "Superseded in-flight restore completion preserves newer OFF brightness",
   "provenance": {
     "kind": "synthetic",
     "source": "https://github.com/dash16/homebridge-cync-app/pull/52#issuecomment-7924274333",
@@ -90,10 +90,11 @@
     {
       "checkpoint": "old-completion",
       "path": "devices.a.cache.brightness",
-      "value": 8
+      "value": 0
     }
   ],
-  "expectedFailures": [
+  "expectedFailures": [],
+  "passingContracts": [
     {
       "checkpoint": "old-completion",
       "description": "Older asynchronous restore completion must not replace brightness zero from newer OFF",

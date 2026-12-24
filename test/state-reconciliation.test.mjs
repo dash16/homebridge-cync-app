@@ -10,7 +10,9 @@ const files = (await readdir(directory)).filter(file => file.endsWith('.json')).
 const inventory = await Promise.all(files.map(async file => ({
 	file, fixture: JSON.parse(await readFile(new URL(file, directory), 'utf8')),
 })));
-const baselines = new Map(), contracts = new Map();
+const baselines = new Map(), contracts = new Map(), passingContracts = new Map();
+const expectedContractIds = ['SR-54-01-C1', 'SR-54-04-C1', 'SR-55-02-C1', 'SR-55-05-C1', 'SR-55-05-C2'];
+const promotedContractIds = ['SR-55-04-C1', 'SR-55-10-C1'];
 const revision = process.env.CYNC_REPLAY_REVISION ?? 'base';
 assert.ok(['base', 'pr52'].includes(revision), 'unknown revision expectation');
 
@@ -29,6 +31,14 @@ for (const { fixture } of inventory) {
 		baselines.set(fixture.scenarioId, 'PASS');
 		t.diagnostic(`Baseline PASS; ${fixture.expectedFailures.length} expected contract failures (not passing contracts); ${fixture.comparison}`);
 	});
+	for (const contract of fixture.passingContracts ?? []) {
+		test(`[${contract.contractId}] PASSING CONTRACT: ${contract.description}`, async t => {
+			passingContracts.set(contract.contractId, 'FAIL');
+			const result = await replay(t, fixture);
+			assertChecks(result.checkpoints[contract.checkpoint], contract.checks);
+			passingContracts.set(contract.contractId, 'PASS');
+		});
+	}
 	for (const gap of fixture.expectedFailures) {
 		test(`[${gap.contractId}] EXPECTED CONTRACT FAILURE (not a pass): ${gap.description}`,
 			{ todo: 'Known production contract failure; test infrastructure is not a reconciliation fix' }, async t => {
@@ -119,13 +129,15 @@ test('nested async restoration schedules from power completion through a sparse 
 	assert.equal(boundary.checkpoints['at-551'].sends.length, 2);
 });
 
-test('state replay accounting separates passing baselines from seven expected contract failures', async t => {
+test('state replay accounting preserves five expected failures and two promoted passing contracts', async t => {
 	const baselinePasses = [...baselines.values()].filter(status => status === 'PASS').length;
 	const expectedFailures = [...contracts.values()].filter(status => status === 'EXPECTED FAILURE').length;
+	const contractPasses = [...passingContracts.values()].filter(status => status === 'PASS').length;
 	const summary = [
 		`## State replay results (${revision} profile)`, '',
 		`Fixture baseline characterizations: **${baselinePasses}/${inventory.length} PASS**.`,
-		`Desired contracts: **${expectedFailures}/7 EXPECTED FAILURES (TODO), not passing tests**.`,
+		`Desired contracts: **${expectedFailures}/5 EXPECTED FAILURES (TODO), not passing tests**; ` +
+			`**${contractPasses}/2 promoted contracts PASS** (PR56 had seven failures).`,
 		'Other support tests and the repository-wide aggregate are reported separately by Node.', '',
 		'Comparison classifications below are pinned baseline evidence; this job executes only the selected profile.', '',
 		'| Scenario ID | Fixture | Executed baseline | Disposition | Recorded base/PR52 classification |',
@@ -135,6 +147,7 @@ test('state replay accounting separates passing baselines from seven expected co
 			`${fixture.disposition} (${fixture.expectedFailures.length} expected contract failures) | ${fixture.comparison} |`),
 		'', 'Expected contract failure IDs:',
 		...[...contracts].map(([id, status]) => `- ${id}: ${status} (not a contract pass)`), '',
+		'Promoted contract IDs:', ...[...passingContracts].map(([id, status]) => `- ${id}: ${status}`), '',
 	].join('\n');
 	t.diagnostic(summary);
 	if (process.env.GITHUB_STEP_SUMMARY) {
@@ -142,9 +155,12 @@ test('state replay accounting separates passing baselines from seven expected co
 	}
 	assert.equal(new Set(inventory.map(({ fixture }) => fixture.scenarioId)).size, inventory.length, 'duplicate scenario ID');
 	const contractIds = inventory.flatMap(({ fixture }) => fixture.expectedFailures.map(gap => gap.contractId));
-	assert.equal(new Set(contractIds).size, contractIds.length, 'duplicate contract ID');
+	const passingIds = inventory.flatMap(({ fixture }) => (fixture.passingContracts ?? []).map(contract => contract.contractId));
+	assert.equal(new Set([...contractIds, ...passingIds]).size, contractIds.length + passingIds.length, 'duplicate contract ID');
 	assert.equal(inventory.length, 17, 'update the reviewed baseline inventory deliberately');
-	assert.equal(contractIds.length, 7, 'update the reviewed contract failure inventory deliberately');
+	assert.deepEqual(contractIds.toSorted(), expectedContractIds, 'unrelated expected failures must remain');
+	assert.deepEqual(passingIds.toSorted(), promotedContractIds, 'only the two restoration contracts are promoted');
 	assert.equal(baselinePasses, 17);
-	assert.equal(expectedFailures, 7);
+	assert.equal(expectedFailures, 5);
+	assert.equal(contractPasses, 2);
 });

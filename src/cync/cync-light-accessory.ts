@@ -27,6 +27,7 @@ async function restoreBrightnessAfterPowerOn(
 	cyncMeta: NonNullable<CyncAccessoryContext['cync']>,
 	deviceName: string,
 	brightness: number,
+	powerCommandId: number,
 ): Promise<void> {
 	if (!cyncMeta.deviceId) {
 		return;
@@ -76,6 +77,10 @@ async function restoreBrightnessAfterPowerOn(
 		);
 	}
 
+	// A newer command (or an observed OFF) may arrive while transport is pending.
+	if (cyncMeta.powerCommandId !== powerCommandId || cyncMeta.on !== true) {
+		return;
+	}
 	cyncMeta.brightness = brightness;
 	cyncMeta.lastNonZeroBrightness = brightness;
 }
@@ -313,6 +318,7 @@ export function configureCyncLightAccessory(
 							cyncMeta,
 							deviceName,
 							restoreBrightness,
+							powerCommandId,
 						);
 					}
 					if (pendingPowerOnRestore?.commandId === powerCommandId) {

@@ -15,7 +15,9 @@ To replay another already compiled revision without changing the working tree:
 CYNC_REPLAY_DIST=/absolute/path/to/pinned/dist CYNC_REPLAY_REVISION=pr52 node --test test/state-reconciliation.test.mjs
 ```
 
-`base` is the default expectation profile for `2d3819e42d7cee9b5b4b611aeb53d77dd2b8c666`; `pr52` covers `d9958025288cd3c64a86cea08d76169ff5cab52a`. The suite does not identify an arbitrary dist tree's revision automatically: verify the source SHA yourself. Only the zero-saturation fixture has different expected results across these pins. Do not choose a profile merely to silence a mismatch. Both imports must come from the same compiled root.
+`base` is the default **white-mode** expectation profile (RGB at zero saturation); `pr52` expects the CT selection from `d9958025288cd3c64a86cea08d76169ff5cab52a`. The suite does not identify an arbitrary dist tree's revision automatically: verify the source SHA yourself. Both imports must come from the same compiled root. Profiles select only the zero-saturation difference, not which restoration contracts are expected to pass.
+
+Issue #55 Phase 1 now requires the restoration completion guard for SR-55-04-C1 and SR-55-10-C1. Current fixtures must fail those positive contracts on unpatched historical revisions, regardless of the white-mode profile. To reproduce PR56's original seven-failure comparison of `2d3819e` and `d995802`, use the fixture/test versions from merged PR56 `e3964bd` as well as the selected compiled source. See the [Phase 1 report](../../../docs/issue-55-phase1-restore-completion.md) for the two promoted contracts and five remaining failures.
 
 ## Format
 
@@ -24,7 +26,7 @@ CYNC_REPLAY_DIST=/absolute/path/to/pinned/dist CYNC_REPLAY_REVISION=pr52 node --
 | `schemaVersion` | Integer `2`. Required metadata and strict payload validation replace version 1; event timing and baseline outcomes are unchanged. |
 | `scenarioId` | Stable `SR-52-NN`, `SR-54-NN` or `SR-55-NN` identifier. Preserve across file renames; do not reuse retired IDs. |
 | `name` | Human-readable scenario; changing it does not change the scenario ID. |
-| `disposition` | `characterization-only`, `expected-contract-failure`, or `intentional-revision-difference`. Must agree with expected failures and revision profiles. |
+| `disposition` | `characterization-only`, `expected-contract-failure`, `passing-contract`, or `intentional-revision-difference`. Must agree with contract assertions and revision profiles. |
 | `comparison` | Recorded comparison: `same-on-base-and-pr52` or `intentional-pr52-white-mode-change`. The executed profile is reported separately; a single CI job does not rerun both pins. |
 | `provenance` | `kind`: `synthetic`, `reconstructed`, or `captured`; `source`: report/reference URL; `timing`: exact explanation of which time data is measured or invented. Captured fixtures must identify redacted capture boundaries and clock resolution. |
 | `devices` | Unique synthetic `id`, optional `deviceType` (default 101), and initial `state` fields from `CyncAccessoryContext.cync`. Defaults are On/brightness/last-nonzero 100, hue 0, saturation 100 and RGB mode. No accounts, accessory discovery or persistent configuration. |
@@ -32,6 +34,7 @@ CYNC_REPLAY_DIST=/absolute/path/to/pinned/dist CYNC_REPLAY_REVISION=pr52 node --
 | `events` | Already sorted by nonnegative integer `atMs`, then unique nonnegative `order`. Maximum time 60,000 ms. No implicit sorting. Same-time ordering is explicit, not array-order guesswork. |
 | `checks` | Baseline assertions: `checkpoint`, dot `path`, expected `value`, optional numeric `tolerance`. Tiny floating-point tolerance is used for RGB-to-HSV roundoff, not color equivalence. |
 | `expectedFailures` | Desired-contract assertions with a stable `<scenarioId>-C1` contract ID, `checkpoint`, `description` and nonempty `checks`. The baseline test asserts the failure is still reproducible; a separate executable Node TODO test asserts the desired result and visibly fails. |
+| `passingContracts` | Optional array using exactly the expected-failure entry format. A fixed contract moves here with its ID and desired assertions preserved, and executes as a normal positive test. Contract IDs are unique across both arrays. With no remaining expected failures, its disposition is `passing-contract`. |
 | `revisionChecks` | Optional `base`/`pr52` arrays in the same format as `checks`. Only known, intentional revision differences belong here. |
 
 Event payloads:
@@ -50,9 +53,9 @@ Every fixture must finish its controlled calls and setter/restore operations. Mi
 
 Completion indices must be nonnegative safe integers in a controlled-transport fixture, follow a request declaration and occur only once each. During replay, references must identify a call that production actually produced and that remains pending. Future/unknown calls, already rejected disconnected calls and unresolved terminal calls fail. Static validation deliberately does not predict send counts or times by reimplementing batching. Malformed fixture and runtime-reference cases are tested independently, including payload-only negative cases without unrelated completion errors.
 
-The [fixture-by-fixture baseline matrix](../../../docs/v0.8-state-replay-baseline.md#fixture-by-fixture-results-matrix) records each disposition and both pinned outcomes. Console/TAP names include scenario IDs and label desired assertions **EXPECTED CONTRACT FAILURE (not a pass)**. An accounting test requires 17 successful baseline characterizations and exactly seven actually reproduced assertion failures. These are different quantities: the former passes because current behavior is known; the latter remains broken production contracts. Unexpected contract passes or infrastructure errors fail accounting rather than being accepted as ordinary TODO success.
+The [historical PR56 matrix](../../../docs/v0.8-state-replay-baseline.md#fixture-by-fixture-results-matrix) records each original disposition and both pinned outcomes; the [Phase 1 report](../../../docs/issue-55-phase1-restore-completion.md) records the current delta. Console/TAP names label remaining desired assertions **EXPECTED CONTRACT FAILURE (not a pass)** and promoted assertions **PASSING CONTRACT**. Accounting requires 17 passing characterizations, exactly five reproduced assertion failures and exactly two promoted contract passes. These are separate quantities: characterization matches known behavior; a positive contract satisfies a desired outcome; a TODO remains broken. Unexpected contract passes, duplicate IDs or infrastructure errors fail accounting. The expected-failure ID set is checked explicitly so unrelated failures cannot silently disappear.
 
-On GitHub Actions, the same accounting output appends a Markdown matrix and all seven contract IDs to `GITHUB_STEP_SUMMARY`. This is a test-only reporting side effect; workflows are unchanged. Each job identifies its selected profile and never claims that its single-profile run proves a fresh two-pin comparison. Repository-wide Node totals count support tests separately. Neither console nor job summary describes seven TODOs as passes or fixes for #54/#55.
+On GitHub Actions, accounting appends the matrix, five pending IDs and two passing IDs to `GITHUB_STEP_SUMMARY`, explicitly noting PR56's seven-failure baseline. Workflows are unchanged. Each job identifies its selected profile and never claims that its single-profile run proves a fresh two-pin comparison. Repository-wide Node totals count support tests separately. Neither console nor job summary describes the five remaining TODOs as passes or complete fixes for #54/#55.
 
 ## Recorded surfaces and limits
 
@@ -78,12 +81,12 @@ The LAN test object inherits the compiled platform prototype but bypasses its co
 | SR-55-01 | `55-companion-restore` | Existing intentional suppression of companion Brightness 100 while restoring 8. Characterization, not yet classified as the reporter's root cause. |
 | SR-55-02 | `55-stale-power-brightness` | Injected stale brightness and ON/OFF/ON; brightness 8 persists without later corrective reports. |
 | SR-55-03 | `55-off-cancels-restore` | Existing power generation guard correctly cancels a restore before it starts. |
-| SR-55-04 | `55-inflight-restore` | Restore already awaiting transport completes after newer OFF and rewrites brightness. |
+| SR-55-04 | `55-inflight-restore` | Restore already awaiting transport completes after newer OFF; Phase 1 preserves the newer zero brightness. |
 | SR-55-05 | `55-mode-transitions` | RGB → CT → RGB with stale opposite-mode reports and genuine later OFF. |
 | SR-55-06 | `55-late-failure` | Rejection of an older pending color send leaves newer requested hue intact. |
 | SR-55-07 | `55-group-power-mode` | Independent power, stale brightness, color and CT on three type-101 devices. |
 | SR-55-08 | `55-batch-boundaries` | 49/50 and 99/100 ms batching plus interleaved Hue/Brightness/Saturation. |
 | SR-55-09 | `55-ambiguous-mode-frame` | Current RGB-then-CT publication order for a combined frame and temperature bounds. |
-| SR-55-10 | `55-reconnect-old-completion` | Late restore callback across a simulated connection interruption. |
+| SR-55-10 | `55-reconnect-old-completion` | Late restore across simulated interruption preserves subsequently observed OFF state. |
 
-Expected failures are deliberately not “fixed” by changing fixture outcomes. When a focused production change addresses one, update its baseline assertion and remove its expected-failure designation in that change after inspecting the trace. A future desired assertion that unexpectedly passes causes the baseline's `assert.throws` to fail, forcing explicit review. A genuine harness/baseline mismatch is not a TODO and must fail the suite.
+Expected failures are not “fixed” by weakening desired assertions. When a production change demonstrably addresses one, move its unchanged entry to `passingContracts`, update only the affected baseline assertion, and deliberately update accounting's reviewed ID sets. Keep its scenario and contract IDs. An unexpectedly passing TODO still fails the baseline's `assert.throws`; a failing promoted contract is an ordinary failure. A genuine harness/baseline mismatch is never an accepted TODO.

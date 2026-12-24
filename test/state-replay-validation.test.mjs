@@ -170,6 +170,18 @@ test('raw CT clamp probes and canonical numeric endpoints remain valid', () => {
 	validateFixture(fixture);
 });
 
+test('promoted passing contracts preserve valid, unique IDs and explicit disposition', () => {
+	const fixture = seed();
+	fixture.disposition = 'passing-contract';
+	fixture.passingContracts = [{ contractId: 'SR-55-99-C1', checkpoint: 'end', description: 'promoted assertion',
+		checks: [{ path: 'devices.a.cache.on', value: true }] }];
+	validateFixture(fixture);
+	assert.throws(() => validateFixture({ ...fixture, disposition: 'characterization-only' }), assert.AssertionError);
+	assert.throws(() => validateFixture({ ...fixture, passingContracts: 'invalid' }), assert.AssertionError);
+	assert.throws(() => validateFixture({ ...fixture, disposition: 'expected-contract-failure',
+		expectedFailures: structuredClone(fixture.passingContracts) }), assert.AssertionError);
+});
+
 test('replay validates completion references against actual produced pending calls', async t => {
 	for (const [name, mutate, expected] of [
 		['completion before send exists', f => {

@@ -58,12 +58,13 @@ const jsonValue = value => {
 
 export function validateFixture(fixture) {
 	fields(fixture, ['schemaVersion', 'scenarioId', 'name', 'disposition', 'comparison', 'provenance', 'devices',
-		'controlledTransport', 'events', 'checks', 'expectedFailures', 'revisionChecks'],
+		'controlledTransport', 'events', 'checks', 'expectedFailures', 'passingContracts', 'revisionChecks'],
 	['schemaVersion', 'scenarioId', 'name', 'disposition', 'comparison', 'provenance', 'devices', 'events', 'checks', 'expectedFailures']);
 	assert.equal(fixture.schemaVersion, 2);
 	assert.match(fixture.scenarioId, /^SR-(52|54|55)-\d{2}$/);
 	text(fixture.name, 200);
-	assert.ok(['characterization-only', 'expected-contract-failure', 'intentional-revision-difference'].includes(fixture.disposition));
+	assert.ok(['characterization-only', 'expected-contract-failure', 'passing-contract', 'intentional-revision-difference']
+		.includes(fixture.disposition));
 	assert.ok(['same-on-base-and-pr52', 'intentional-pr52-white-mode-change'].includes(fixture.comparison));
 	fields(fixture.provenance, ['kind', 'source', 'timing'], ['kind', 'timing']);
 	assert.ok(['synthetic', 'reconstructed', 'captured'].includes(fixture.provenance.kind));
@@ -146,8 +147,10 @@ export function validateFixture(fixture) {
 	assert.ok(Array.isArray(fixture.checks));
 	fixture.checks.forEach(item => check(item, true));
 	assert.ok(Array.isArray(fixture.expectedFailures));
+	const passingContracts = fixture.passingContracts ?? [];
+	assert.ok(Array.isArray(passingContracts));
 	const contracts = new Set();
-	for (const gap of fixture.expectedFailures) {
+	for (const gap of [...fixture.expectedFailures, ...passingContracts]) {
 		fields(gap, ['contractId', 'checkpoint', 'description', 'checks']);
 		assert.ok(typeof gap.contractId === 'string' && gap.contractId.startsWith(`${fixture.scenarioId}-C`) &&
 			/^-C[1-9]\d*$/.test(gap.contractId.slice(fixture.scenarioId.length)), 'invalid contract ID');
@@ -160,6 +163,8 @@ export function validateFixture(fixture) {
 	}
 	assert.equal(fixture.disposition === 'expected-contract-failure', fixture.expectedFailures.length > 0,
 		'contract disposition and assertions disagree');
+	assert.equal(fixture.disposition === 'passing-contract', fixture.expectedFailures.length === 0 && passingContracts.length > 0,
+		'passing contract disposition and assertions disagree');
 	const different = fixture.disposition === 'intentional-revision-difference';
 	assert.equal(fixture.comparison === 'intentional-pr52-white-mode-change', different, 'comparison classification disagrees');
 	assert.equal(own(fixture, 'revisionChecks'), different, 'revision difference requires both profiles');

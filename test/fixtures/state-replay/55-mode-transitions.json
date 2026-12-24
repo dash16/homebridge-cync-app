@@ -1,0 +1,192 @@
+{
+  "schemaVersion": 2,
+  "scenarioId": "SR-55-05",
+  "disposition": "expected-contract-failure",
+  "comparison": "same-on-base-and-pr52",
+  "name": "Mode transitions and stale opposite-mode reports",
+  "provenance": {
+    "kind": "synthetic",
+    "source": "https://github.com/dash16/homebridge-cync-app/pull/52#issuecomment-7924274333",
+    "timing": "Synthetic event times; report has no subsecond trace. Not a captured hardware timeline."
+  },
+  "devices": [
+    {
+      "id": "a",
+      "deviceType": 101,
+      "state": {}
+    }
+  ],
+  "controlledTransport": false,
+  "events": [
+    {
+      "atMs": 0,
+      "order": 0,
+      "kind": "write",
+      "device": "a",
+      "characteristic": "Hue",
+      "value": 120
+    },
+    {
+      "atMs": 0,
+      "order": 1,
+      "kind": "write",
+      "device": "a",
+      "characteristic": "Saturation",
+      "value": 100
+    },
+    {
+      "atMs": 100,
+      "order": 0,
+      "kind": "write",
+      "device": "a",
+      "characteristic": "ColorTemperature",
+      "value": 300
+    },
+    {
+      "atMs": 150,
+      "order": 0,
+      "kind": "checkpoint",
+      "name": "ct"
+    },
+    {
+      "atMs": 160,
+      "order": 0,
+      "kind": "lan",
+      "device": "a",
+      "update": {
+        "rgb": {
+          "r": 0,
+          "g": 255,
+          "b": 0
+        }
+      }
+    },
+    {
+      "atMs": 160,
+      "order": 1,
+      "kind": "checkpoint",
+      "name": "old-rgb"
+    },
+    {
+      "atMs": 200,
+      "order": 0,
+      "kind": "write",
+      "device": "a",
+      "characteristic": "Saturation",
+      "value": 100
+    },
+    {
+      "atMs": 200,
+      "order": 1,
+      "kind": "write",
+      "device": "a",
+      "characteristic": "Hue",
+      "value": 240
+    },
+    {
+      "atMs": 250,
+      "order": 0,
+      "kind": "checkpoint",
+      "name": "rgb"
+    },
+    {
+      "atMs": 260,
+      "order": 0,
+      "kind": "lan",
+      "device": "a",
+      "update": {
+        "colorTemperatureMired": 300
+      }
+    },
+    {
+      "atMs": 260,
+      "order": 1,
+      "kind": "checkpoint",
+      "name": "old-ct"
+    },
+    {
+      "atMs": 800,
+      "order": 0,
+      "kind": "lan",
+      "device": "a",
+      "update": {
+        "rgb": {
+          "r": 0,
+          "g": 0,
+          "b": 255
+        }
+      }
+    },
+    {
+      "atMs": 5000,
+      "order": 0,
+      "kind": "lan",
+      "device": "a",
+      "update": {
+        "on": false
+      }
+    },
+    {
+      "atMs": 5000,
+      "order": 1,
+      "kind": "checkpoint",
+      "name": "external-off"
+    }
+  ],
+  "checks": [
+    {
+      "checkpoint": "ct",
+      "path": "sends.1.kind",
+      "value": "ct"
+    },
+    {
+      "checkpoint": "ct",
+      "path": "devices.a.cache.colorActive",
+      "value": false
+    },
+    {
+      "checkpoint": "old-rgb",
+      "path": "devices.a.cache.colorActive",
+      "value": true
+    },
+    {
+      "checkpoint": "rgb",
+      "path": "sends.2.kind",
+      "value": "rgb"
+    },
+    {
+      "checkpoint": "old-ct",
+      "path": "devices.a.cache.colorActive",
+      "value": false
+    },
+    {
+      "checkpoint": "external-off",
+      "path": "devices.a.cache.on",
+      "value": false
+    }
+  ],
+  "expectedFailures": [
+    {
+      "checkpoint": "old-rgb",
+      "description": "Stale RGB must not reclaim mode from a newer CT command during settling",
+      "checks": [
+        {
+          "path": "devices.a.cache.colorActive",
+          "value": false
+        }
+      ],
+      "contractId": "SR-55-05-C1"
+    },
+    {
+      "checkpoint": "old-ct",
+      "description": "Stale CT must not reclaim mode from a newer RGB command during settling",
+      "checks": [
+        {
+          "path": "devices.a.cache.colorActive",
+          "value": true
+        }
+      ],
+      "contractId": "SR-55-05-C2"
+    }
+  ]
+}

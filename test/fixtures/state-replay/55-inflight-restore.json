@@ -1,0 +1,109 @@
+{
+  "schemaVersion": 2,
+  "scenarioId": "SR-55-04",
+  "disposition": "expected-contract-failure",
+  "comparison": "same-on-base-and-pr52",
+  "name": "In-flight restore completion after newer OFF mutates brightness",
+  "provenance": {
+    "kind": "synthetic",
+    "source": "https://github.com/dash16/homebridge-cync-app/pull/52#issuecomment-7924274333",
+    "timing": "Synthetic event times; report has no subsecond trace. Not a captured hardware timeline."
+  },
+  "devices": [
+    {
+      "id": "a",
+      "state": {
+        "on": false,
+        "brightness": 0,
+        "lastNonZeroBrightness": 8
+      }
+    }
+  ],
+  "controlledTransport": true,
+  "events": [
+    {
+      "atMs": 0,
+      "order": 0,
+      "kind": "write",
+      "device": "a",
+      "characteristic": "On",
+      "value": true
+    },
+    {
+      "atMs": 50,
+      "order": 0,
+      "kind": "resolve",
+      "send": 0
+    },
+    {
+      "atMs": 550,
+      "order": 0,
+      "kind": "checkpoint",
+      "name": "restore-start"
+    },
+    {
+      "atMs": 600,
+      "order": 0,
+      "kind": "write",
+      "device": "a",
+      "characteristic": "On",
+      "value": false
+    },
+    {
+      "atMs": 600,
+      "order": 1,
+      "kind": "write",
+      "device": "a",
+      "characteristic": "Brightness",
+      "value": 0
+    },
+    {
+      "atMs": 650,
+      "order": 0,
+      "kind": "resolve",
+      "send": 2
+    },
+    {
+      "atMs": 700,
+      "order": 0,
+      "kind": "resolve",
+      "send": 1
+    },
+    {
+      "atMs": 701,
+      "order": 0,
+      "kind": "checkpoint",
+      "name": "old-completion"
+    }
+  ],
+  "checks": [
+    {
+      "checkpoint": "restore-start",
+      "path": "sends.1.kind",
+      "value": "brightness"
+    },
+    {
+      "checkpoint": "old-completion",
+      "path": "devices.a.cache.on",
+      "value": false
+    },
+    {
+      "checkpoint": "old-completion",
+      "path": "devices.a.cache.brightness",
+      "value": 8
+    }
+  ],
+  "expectedFailures": [
+    {
+      "checkpoint": "old-completion",
+      "description": "Older asynchronous restore completion must not replace brightness zero from newer OFF",
+      "checks": [
+        {
+          "path": "devices.a.cache.brightness",
+          "value": 0
+        }
+      ],
+      "contractId": "SR-55-04-C1"
+    }
+  ]
+}

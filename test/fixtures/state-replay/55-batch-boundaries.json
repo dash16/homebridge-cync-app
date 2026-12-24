@@ -1,0 +1,120 @@
+{
+  "schemaVersion": 2,
+  "scenarioId": "SR-55-08",
+  "disposition": "characterization-only",
+  "comparison": "same-on-base-and-pr52",
+  "name": "Batch timer boundaries and explicit ordering of same-time inputs",
+  "provenance": {
+    "kind": "synthetic",
+    "source": "https://github.com/dash16/homebridge-cync-app/pull/52#issuecomment-7924274333",
+    "timing": "Synthetic event times; report has no subsecond trace. Not a captured hardware timeline."
+  },
+  "devices": [
+    {
+      "id": "a",
+      "deviceType": 101,
+      "state": {}
+    }
+  ],
+  "controlledTransport": false,
+  "events": [
+    {
+      "atMs": 0,
+      "order": 0,
+      "kind": "write",
+      "device": "a",
+      "characteristic": "Hue",
+      "value": 120
+    },
+    {
+      "atMs": 49,
+      "order": 0,
+      "kind": "checkpoint",
+      "name": "before"
+    },
+    {
+      "atMs": 50,
+      "order": 0,
+      "kind": "checkpoint",
+      "name": "flush"
+    },
+    {
+      "atMs": 50,
+      "order": 1,
+      "kind": "write",
+      "device": "a",
+      "characteristic": "Hue",
+      "value": 240
+    },
+    {
+      "atMs": 50,
+      "order": 2,
+      "kind": "write",
+      "device": "a",
+      "characteristic": "Brightness",
+      "value": 25
+    },
+    {
+      "atMs": 50,
+      "order": 3,
+      "kind": "write",
+      "device": "a",
+      "characteristic": "Saturation",
+      "value": 100
+    },
+    {
+      "atMs": 99,
+      "order": 0,
+      "kind": "checkpoint",
+      "name": "second-before"
+    },
+    {
+      "atMs": 100,
+      "order": 0,
+      "kind": "checkpoint",
+      "name": "second-flush"
+    }
+  ],
+  "checks": [
+    {
+      "checkpoint": "before",
+      "path": "sends.length",
+      "value": 0
+    },
+    {
+      "checkpoint": "flush",
+      "path": "sends.length",
+      "value": 1
+    },
+    {
+      "checkpoint": "flush",
+      "path": "sends.0.atMs",
+      "value": 50
+    },
+    {
+      "checkpoint": "second-before",
+      "path": "sends.length",
+      "value": 1
+    },
+    {
+      "checkpoint": "second-flush",
+      "path": "sends.length",
+      "value": 2
+    },
+    {
+      "checkpoint": "second-flush",
+      "path": "sends.1.args.0",
+      "value": {
+        "r": 0,
+        "g": 0,
+        "b": 64
+      }
+    },
+    {
+      "checkpoint": "second-flush",
+      "path": "sends.1.args.1",
+      "value": 25
+    }
+  ],
+  "expectedFailures": []
+}

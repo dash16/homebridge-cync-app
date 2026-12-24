@@ -1,0 +1,145 @@
+{
+  "schemaVersion": 2,
+  "scenarioId": "SR-54-02",
+  "disposition": "characterization-only",
+  "comparison": "same-on-base-and-pr52",
+  "name": "Near-white instability and hue wraparound",
+  "provenance": {
+    "kind": "synthetic",
+    "source": "https://github.com/dash16/homebridge-cync-app/pull/52#issuecomment-7924274333",
+    "timing": "Synthetic event times; report has no subsecond trace. Not a captured hardware timeline."
+  },
+  "devices": [
+    {
+      "id": "a",
+      "deviceType": 101,
+      "state": {}
+    }
+  ],
+  "controlledTransport": false,
+  "events": [
+    {
+      "atMs": 0,
+      "order": 0,
+      "kind": "write",
+      "device": "a",
+      "characteristic": "Hue",
+      "value": 251
+    },
+    {
+      "atMs": 0,
+      "order": 1,
+      "kind": "write",
+      "device": "a",
+      "characteristic": "Saturation",
+      "value": 5
+    },
+    {
+      "atMs": 100,
+      "order": 0,
+      "kind": "lan",
+      "device": "a",
+      "update": {
+        "rgb": {
+          "r": 248,
+          "g": 248,
+          "b": 248
+        }
+      }
+    },
+    {
+      "atMs": 100,
+      "order": 1,
+      "kind": "checkpoint",
+      "name": "gray"
+    },
+    {
+      "atMs": 200,
+      "order": 0,
+      "kind": "lan",
+      "device": "a",
+      "update": {
+        "rgb": {
+          "r": 248,
+          "g": 248,
+          "b": 247
+        }
+      }
+    },
+    {
+      "atMs": 200,
+      "order": 1,
+      "kind": "checkpoint",
+      "name": "almost-gray"
+    },
+    {
+      "atMs": 300,
+      "order": 0,
+      "kind": "write",
+      "device": "a",
+      "characteristic": "Saturation",
+      "value": 100
+    },
+    {
+      "atMs": 300,
+      "order": 1,
+      "kind": "write",
+      "device": "a",
+      "characteristic": "Hue",
+      "value": 359
+    },
+    {
+      "atMs": 350,
+      "order": 0,
+      "kind": "checkpoint",
+      "name": "wrap-send"
+    },
+    {
+      "atMs": 400,
+      "order": 0,
+      "kind": "lan",
+      "device": "a",
+      "update": {
+        "rgb": {
+          "r": 255,
+          "g": 4,
+          "b": 0
+        }
+      }
+    },
+    {
+      "atMs": 400,
+      "order": 1,
+      "kind": "checkpoint",
+      "name": "wrap-echo"
+    }
+  ],
+  "checks": [
+    {
+      "checkpoint": "gray",
+      "path": "devices.a.cache.saturation",
+      "value": 0
+    },
+    {
+      "checkpoint": "almost-gray",
+      "path": "devices.a.cache.hue",
+      "value": 60
+    },
+    {
+      "checkpoint": "wrap-send",
+      "path": "sends.1.args.0",
+      "value": {
+        "r": 255,
+        "g": 0,
+        "b": 4
+      }
+    },
+    {
+      "checkpoint": "wrap-echo",
+      "path": "devices.a.cache.hue",
+      "value": 0.9411764705882353,
+      "tolerance": 1e-09
+    }
+  ],
+  "expectedFailures": []
+}

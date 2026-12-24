@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 2,
+  "scenarioId": "SR-55-10",
+  "disposition": "expected-contract-failure",
+  "comparison": "same-on-base-and-pr52",
+  "name": "In-flight restore callback remains live across simulated reconnect",
+  "provenance": {
+    "kind": "synthetic",
+    "source": "https://github.com/dash16/homebridge-cync-app/pull/52#issuecomment-7924274333",
+    "timing": "Synthetic event times; report has no subsecond trace. Not a captured hardware timeline."
+  },
+  "devices": [
+    {
+      "id": "a",
+      "state": {
+        "on": false,
+        "brightness": 0,
+        "lastNonZeroBrightness": 8
+      }
+    }
+  ],
+  "controlledTransport": true,
+  "events": [
+    {
+      "atMs": 0,
+      "order": 0,
+      "kind": "write",
+      "device": "a",
+      "characteristic": "On",
+      "value": true
+    },
+    {
+      "atMs": 50,
+      "order": 0,
+      "kind": "resolve",
+      "send": 0
+    },
+    {
+      "atMs": 560,
+      "order": 0,
+      "kind": "disconnect"
+    },
+    {
+      "atMs": 600,
+      "order": 0,
+      "kind": "reconnect"
+    },
+    {
+      "atMs": 610,
+      "order": 0,
+      "kind": "lan",
+      "device": "a",
+      "update": {
+        "on": false,
+        "brightnessPct": 0
+      }
+    },
+    {
+      "atMs": 700,
+      "order": 0,
+      "kind": "resolve",
+      "send": 1
+    },
+    {
+      "atMs": 701,
+      "order": 0,
+      "kind": "checkpoint",
+      "name": "old-session"
+    }
+  ],
+  "checks": [
+    {
+      "checkpoint": "old-session",
+      "path": "devices.a.cache.on",
+      "value": false
+    },
+    {
+      "checkpoint": "old-session",
+      "path": "devices.a.cache.brightness",
+      "value": 8
+    }
+  ],
+  "expectedFailures": [
+    {
+      "checkpoint": "old-session",
+      "description": "A completion from before a connection interruption must not overwrite newly observed OFF brightness",
+      "checks": [
+        {
+          "path": "devices.a.cache.brightness",
+          "value": 0
+        }
+      ],
+      "contractId": "SR-55-10-C1"
+    }
+  ]
+}

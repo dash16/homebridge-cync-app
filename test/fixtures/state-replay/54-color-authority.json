@@ -1,0 +1,264 @@
+{
+  "schemaVersion": 2,
+  "scenarioId": "SR-54-01",
+  "disposition": "expected-contract-failure",
+  "comparison": "same-on-base-and-pr52",
+  "name": "Exact, quantized, fading and settled RGB with external control",
+  "provenance": {
+    "kind": "reconstructed",
+    "source": "https://github.com/dash16/homebridge-cync-app/pull/52#issuecomment-7924274333",
+    "timing": "Synthetic event times; report has no subsecond trace. Not a captured hardware timeline."
+  },
+  "devices": [
+    {
+      "id": "a",
+      "deviceType": 101,
+      "state": {}
+    }
+  ],
+  "controlledTransport": false,
+  "events": [
+    {
+      "atMs": 0,
+      "order": 0,
+      "kind": "write",
+      "device": "a",
+      "characteristic": "Hue",
+      "value": 30
+    },
+    {
+      "atMs": 0,
+      "order": 1,
+      "kind": "write",
+      "device": "a",
+      "characteristic": "Saturation",
+      "value": 48
+    },
+    {
+      "atMs": 0,
+      "order": 2,
+      "kind": "write",
+      "device": "a",
+      "characteristic": "Brightness",
+      "value": 100
+    },
+    {
+      "atMs": 50,
+      "order": 0,
+      "kind": "checkpoint",
+      "name": "sent"
+    },
+    {
+      "atMs": 100,
+      "order": 0,
+      "kind": "lan",
+      "device": "a",
+      "update": {
+        "rgb": {
+          "r": 255,
+          "g": 194,
+          "b": 133
+        }
+      }
+    },
+    {
+      "atMs": 100,
+      "order": 1,
+      "kind": "checkpoint",
+      "name": "exact"
+    },
+    {
+      "atMs": 200,
+      "order": 0,
+      "kind": "lan",
+      "device": "a",
+      "update": {
+        "rgb": {
+          "r": 248,
+          "g": 192,
+          "b": 128
+        }
+      }
+    },
+    {
+      "atMs": 200,
+      "order": 1,
+      "kind": "checkpoint",
+      "name": "quantized"
+    },
+    {
+      "atMs": 300,
+      "order": 0,
+      "kind": "lan",
+      "device": "a",
+      "update": {
+        "rgb": {
+          "r": 224,
+          "g": 192,
+          "b": 128
+        }
+      }
+    },
+    {
+      "atMs": 300,
+      "order": 1,
+      "kind": "checkpoint",
+      "name": "fade"
+    },
+    {
+      "atMs": 800,
+      "order": 0,
+      "kind": "lan",
+      "device": "a",
+      "update": {
+        "rgb": {
+          "r": 248,
+          "g": 248,
+          "b": 208
+        }
+      }
+    },
+    {
+      "atMs": 900,
+      "order": 0,
+      "kind": "lan",
+      "device": "a",
+      "update": {
+        "rgb": {
+          "r": 248,
+          "g": 248,
+          "b": 208
+        }
+      }
+    },
+    {
+      "atMs": 1000,
+      "order": 0,
+      "kind": "checkpoint",
+      "name": "settled"
+    },
+    {
+      "atMs": 1200,
+      "order": 0,
+      "kind": "lan",
+      "device": "a",
+      "update": {
+        "rgb": {
+          "r": 0,
+          "g": 0,
+          "b": 255
+        }
+      }
+    },
+    {
+      "atMs": 1200,
+      "order": 1,
+      "kind": "checkpoint",
+      "name": "external-during"
+    },
+    {
+      "atMs": 6000,
+      "order": 0,
+      "kind": "lan",
+      "device": "a",
+      "update": {
+        "rgb": {
+          "r": 255,
+          "g": 0,
+          "b": 0
+        }
+      }
+    },
+    {
+      "atMs": 6000,
+      "order": 1,
+      "kind": "checkpoint",
+      "name": "external-after"
+    }
+  ],
+  "checks": [
+    {
+      "checkpoint": "sent",
+      "path": "sends.0.args.0",
+      "value": {
+        "r": 255,
+        "g": 194,
+        "b": 133
+      }
+    },
+    {
+      "checkpoint": "sent",
+      "path": "sends.0.atMs",
+      "value": 50
+    },
+    {
+      "checkpoint": "exact",
+      "path": "devices.a.cache.hue",
+      "value": 30,
+      "tolerance": 1e-09
+    },
+    {
+      "checkpoint": "quantized",
+      "path": "devices.a.cache.hue",
+      "value": 32
+    },
+    {
+      "checkpoint": "fade",
+      "path": "devices.a.cache.hue",
+      "value": 40
+    },
+    {
+      "checkpoint": "settled",
+      "path": "devices.a.cache.hue",
+      "value": 60
+    },
+    {
+      "checkpoint": "external-during",
+      "path": "devices.a.cache.hue",
+      "value": 240
+    },
+    {
+      "checkpoint": "external-after",
+      "path": "devices.a.cache.hue",
+      "value": 0
+    },
+    {
+      "checkpoint": "fade",
+      "path": "publications.4.value",
+      "value": 40
+    },
+    {
+      "checkpoint": "settled",
+      "path": "publications.length",
+      "value": 10
+    },
+    {
+      "checkpoint": "settled",
+      "path": "publications.8.value",
+      "value": 60
+    },
+    {
+      "checkpoint": "sent",
+      "path": "devices.a.getters.Hue",
+      "value": 30
+    },
+    {
+      "checkpoint": "sent",
+      "path": "devices.a.getters.Saturation",
+      "value": 48
+    }
+  ],
+  "expectedFailures": [
+    {
+      "checkpoint": "fade",
+      "description": "Intermediate fade must not repeatedly replace requested hue during settling",
+      "checks": [
+        {
+          "path": "devices.a.getters.Hue",
+          "value": 30
+        }
+      ],
+      "contractId": "SR-54-01-C1"
+    }
+  ]
+}

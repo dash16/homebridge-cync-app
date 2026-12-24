@@ -1,0 +1,149 @@
+{
+  "schemaVersion": 2,
+  "scenarioId": "SR-54-03",
+  "disposition": "characterization-only",
+  "comparison": "same-on-base-and-pr52",
+  "name": "Three grouped bulbs retain independent approximations",
+  "provenance": {
+    "kind": "synthetic",
+    "source": "https://github.com/dash16/homebridge-cync-app/pull/52#issuecomment-7924274333",
+    "timing": "Synthetic event times; report has no subsecond trace. Not a captured hardware timeline."
+  },
+  "devices": [
+    {
+      "id": "a",
+      "deviceType": 101,
+      "state": {}
+    },
+    {
+      "id": "b",
+      "deviceType": 101,
+      "state": {}
+    },
+    {
+      "id": "c",
+      "deviceType": 101,
+      "state": {}
+    }
+  ],
+  "controlledTransport": false,
+  "events": [
+    {
+      "atMs": 0,
+      "order": 0,
+      "kind": "write",
+      "device": "a",
+      "characteristic": "Hue",
+      "value": 30
+    },
+    {
+      "atMs": 0,
+      "order": 1,
+      "kind": "write",
+      "device": "a",
+      "characteristic": "Saturation",
+      "value": 48
+    },
+    {
+      "atMs": 0,
+      "order": 2,
+      "kind": "write",
+      "device": "b",
+      "characteristic": "Hue",
+      "value": 30
+    },
+    {
+      "atMs": 0,
+      "order": 3,
+      "kind": "write",
+      "device": "b",
+      "characteristic": "Saturation",
+      "value": 48
+    },
+    {
+      "atMs": 0,
+      "order": 4,
+      "kind": "write",
+      "device": "c",
+      "characteristic": "Hue",
+      "value": 30
+    },
+    {
+      "atMs": 0,
+      "order": 5,
+      "kind": "write",
+      "device": "c",
+      "characteristic": "Saturation",
+      "value": 48
+    },
+    {
+      "atMs": 200,
+      "order": 0,
+      "kind": "lan",
+      "device": "a",
+      "update": {
+        "rgb": {
+          "r": 255,
+          "g": 194,
+          "b": 133
+        }
+      }
+    },
+    {
+      "atMs": 200,
+      "order": 1,
+      "kind": "lan",
+      "device": "b",
+      "update": {
+        "rgb": {
+          "r": 248,
+          "g": 192,
+          "b": 128
+        }
+      }
+    },
+    {
+      "atMs": 200,
+      "order": 2,
+      "kind": "lan",
+      "device": "c",
+      "update": {
+        "rgb": {
+          "r": 248,
+          "g": 248,
+          "b": 208
+        }
+      }
+    },
+    {
+      "atMs": 200,
+      "order": 3,
+      "kind": "checkpoint",
+      "name": "group"
+    }
+  ],
+  "checks": [
+    {
+      "checkpoint": "group",
+      "path": "devices.a.cache.hue",
+      "value": 30,
+      "tolerance": 1e-09
+    },
+    {
+      "checkpoint": "group",
+      "path": "devices.b.cache.hue",
+      "value": 32
+    },
+    {
+      "checkpoint": "group",
+      "path": "devices.c.cache.hue",
+      "value": 60
+    },
+    {
+      "checkpoint": "group",
+      "path": "sends.length",
+      "value": 3
+    }
+  ],
+  "expectedFailures": []
+}

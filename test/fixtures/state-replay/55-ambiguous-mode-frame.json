@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 2,
+  "scenarioId": "SR-55-09",
+  "disposition": "characterization-only",
+  "comparison": "same-on-base-and-pr52",
+  "name": "Opposite-mode fields in one frame currently publish RGB then CT",
+  "provenance": {
+    "kind": "synthetic",
+    "source": "https://github.com/dash16/homebridge-cync-app/pull/52#issuecomment-7924274333",
+    "timing": "Synthetic event times; report has no subsecond trace. Not a captured hardware timeline."
+  },
+  "devices": [
+    {
+      "id": "a",
+      "deviceType": 101,
+      "state": {}
+    }
+  ],
+  "controlledTransport": false,
+  "events": [
+    {
+      "atMs": 0,
+      "order": 0,
+      "kind": "lan",
+      "device": "a",
+      "update": {
+        "rgb": {
+          "r": 0,
+          "g": 0,
+          "b": 255
+        },
+        "colorTemperatureMired": 900
+      }
+    },
+    {
+      "atMs": 0,
+      "order": 1,
+      "kind": "checkpoint",
+      "name": "both"
+    },
+    {
+      "atMs": 1,
+      "order": 0,
+      "kind": "write",
+      "device": "a",
+      "characteristic": "ColorTemperature",
+      "value": 100
+    },
+    {
+      "atMs": 51,
+      "order": 0,
+      "kind": "checkpoint",
+      "name": "bounded"
+    }
+  ],
+  "checks": [
+    {
+      "checkpoint": "both",
+      "path": "devices.a.cache.colorTemperature",
+      "value": 500
+    },
+    {
+      "checkpoint": "both",
+      "path": "devices.a.cache.colorActive",
+      "value": false
+    },
+    {
+      "checkpoint": "both",
+      "path": "publications.0.characteristic",
+      "value": "Hue"
+    },
+    {
+      "checkpoint": "both",
+      "path": "publications.0.value",
+      "value": 240
+    },
+    {
+      "checkpoint": "both",
+      "path": "publications.2.characteristic",
+      "value": "ColorTemperature"
+    },
+    {
+      "checkpoint": "both",
+      "path": "publications.2.value",
+      "value": 500
+    },
+    {
+      "checkpoint": "bounded",
+      "path": "sends.0.args.0.mired",
+      "value": 153
+    }
+  ],
+  "expectedFailures": []
+}

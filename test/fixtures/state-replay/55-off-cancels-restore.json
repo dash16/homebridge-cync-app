@@ -1,5 +1,8 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
+  "scenarioId": "SR-55-03",
+  "disposition": "characterization-only",
+  "comparison": "same-on-base-and-pr52",
   "name": "Explicit OFF cancels a restoration timer before it sends",
   "provenance": {
     "kind": "synthetic",

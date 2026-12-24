@@ -1,5 +1,8 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
+  "scenarioId": "SR-55-10",
+  "disposition": "expected-contract-failure",
+  "comparison": "same-on-base-and-pr52",
   "name": "In-flight restore callback remains live across simulated reconnect",
   "provenance": {
     "kind": "synthetic",
@@ -86,7 +89,8 @@
           "path": "devices.a.cache.brightness",
           "value": 0
         }
-      ]
+      ],
+      "contractId": "SR-55-10-C1"
     }
   ]
 }

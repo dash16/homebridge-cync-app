@@ -1,5 +1,8 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
+  "scenarioId": "SR-55-08",
+  "disposition": "characterization-only",
+  "comparison": "same-on-base-and-pr52",
   "name": "Batch timer boundaries and explicit ordering of same-time inputs",
   "provenance": {
     "kind": "synthetic",

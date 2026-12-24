@@ -1,5 +1,8 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
+  "scenarioId": "SR-55-07",
+  "disposition": "characterization-only",
+  "comparison": "same-on-base-and-pr52",
   "name": "Grouped power brightness and mode writes remain per device",
   "provenance": {
     "kind": "synthetic",

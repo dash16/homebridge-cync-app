@@ -1,5 +1,8 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
+  "scenarioId": "SR-55-06",
+  "disposition": "characterization-only",
+  "comparison": "same-on-base-and-pr52",
   "name": "Controlled late failure of an old send does not revert newer setter state",
   "provenance": {
     "kind": "synthetic",

@@ -1,5 +1,8 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
+  "scenarioId": "SR-55-09",
+  "disposition": "characterization-only",
+  "comparison": "same-on-base-and-pr52",
   "name": "Opposite-mode fields in one frame currently publish RGB then CT",
   "provenance": {
     "kind": "synthetic",

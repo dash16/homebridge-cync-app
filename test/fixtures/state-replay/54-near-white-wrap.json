@@ -1,5 +1,8 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
+  "scenarioId": "SR-54-02",
+  "disposition": "characterization-only",
+  "comparison": "same-on-base-and-pr52",
   "name": "Near-white instability and hue wraparound",
   "provenance": {
     "kind": "synthetic",

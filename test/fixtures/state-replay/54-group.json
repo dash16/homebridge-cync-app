@@ -1,5 +1,8 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
+  "scenarioId": "SR-54-03",
+  "disposition": "characterization-only",
+  "comparison": "same-on-base-and-pr52",
   "name": "Three grouped bulbs retain independent approximations",
   "provenance": {
     "kind": "synthetic",

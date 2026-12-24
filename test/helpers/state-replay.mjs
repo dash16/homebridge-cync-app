@@ -1,5 +1,7 @@
 /* global structuredClone */
 import assert from 'node:assert/strict';
+import { validateFixture } from './state-replay-fixture.mjs';
+export { validateFixture } from './state-replay-fixture.mjs';
 import process from 'node:process';
 import { resolve } from 'node:path';
 import { pathToFileURL, URL } from 'node:url';
@@ -17,48 +19,6 @@ const microtasks = async () => {
 		await Promise.resolve();
 	}
 };
-
-export function validateFixture(fixture) {
-	assert.equal(fixture.schemaVersion, 1);
-	assert.equal(typeof fixture.name, 'string');
-	assert.ok(['synthetic', 'reconstructed', 'captured'].includes(fixture.provenance.kind));
-	assert.equal(typeof fixture.provenance.timing, 'string');
-	assert.ok(fixture.devices.length > 0);
-	const ids = new Set(fixture.devices.map(device => device.id));
-	assert.equal(ids.size, fixture.devices.length);
-	let previous = [-1, -1];
-	const names = new Set();
-	for (const event of fixture.events) {
-		assert.ok(Number.isInteger(event.atMs) && event.atMs >= 0 && event.atMs <= 60_000);
-		assert.ok(Number.isInteger(event.order) && event.order >= 0);
-		assert.ok(event.atMs > previous[0] || (event.atMs === previous[0] && event.order > previous[1]),
-			'events must be explicitly ordered; no implicit sorting');
-		previous = [event.atMs, event.order];
-		assert.ok(['write', 'lan', 'resolve', 'reject', 'disconnect', 'reconnect', 'checkpoint'].includes(event.kind));
-		if (event.kind === 'write' || event.kind === 'lan') {
-			assert.ok(ids.has(event.device));
-		}
-		if (event.kind === 'write') {
-			assert.ok(keys.includes(event.characteristic));
-		}
-		if (event.kind === 'checkpoint') {
-			assert.ok(!names.has(event.name));
-			names.add(event.name);
-		}
-		if (event.kind === 'lan') {
-			assert.ok(Object.keys(event.update).every(key =>
-				['on', 'brightnessPct', 'lastNonZeroBrightnessPct', 'rgb', 'colorTemperatureMired'].includes(key)),
-			'LAN events cannot invent origin/generation metadata');
-		}
-	}
-	for (const check of fixture.checks ?? []) {
-		assert.ok(names.has(check.checkpoint));
-	}
-	for (const gap of fixture.expectedFailures ?? []) {
-		assert.ok(names.has(gap.checkpoint));
-		assert.ok(gap.checks.length > 0);
-	}
-}
 
 export function assertChecks(snapshot, checks) {
 	for (const { path, value, tolerance } of checks) {
@@ -193,6 +153,7 @@ export async function replay(t, fixture) {
 				assert.ok(connected, 'cannot deliver LAN reports through a disconnected fake link');
 				platform.handleLanUpdate({ deviceId: event.device, ...clone(event.update) });
 			} else if (event.kind === 'resolve' || event.kind === 'reject') {
+				assert.ok(event.send < sends.length, `completion references unknown/future send ${event.send}`);
 				const pending = deferred.get(event.send);
 				assert.ok(pending, `send ${event.send} is not pending`);
 				deferred.delete(event.send);

@@ -1,5 +1,8 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
+  "scenarioId": "SR-52-01",
+  "disposition": "intentional-revision-difference",
+  "comparison": "intentional-pr52-white-mode-change",
   "name": "Zero saturation distinguishes PR52 head from its base",
   "provenance": {
     "kind": "synthetic",

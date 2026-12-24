@@ -1,5 +1,8 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
+  "scenarioId": "SR-55-05",
+  "disposition": "expected-contract-failure",
+  "comparison": "same-on-base-and-pr52",
   "name": "Mode transitions and stale opposite-mode reports",
   "provenance": {
     "kind": "synthetic",
@@ -171,7 +174,8 @@
           "path": "devices.a.cache.colorActive",
           "value": false
         }
-      ]
+      ],
+      "contractId": "SR-55-05-C1"
     },
     {
       "checkpoint": "old-ct",
@@ -181,7 +185,8 @@
           "path": "devices.a.cache.colorActive",
           "value": true
         }
-      ]
+      ],
+      "contractId": "SR-55-05-C2"
     }
   ]
 }

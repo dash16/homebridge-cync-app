@@ -1,5 +1,8 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
+  "scenarioId": "SR-54-06",
+  "disposition": "characterization-only",
+  "comparison": "same-on-base-and-pr52",
   "name": "No reports after successful send does not prove physical state",
   "provenance": {
     "kind": "synthetic",

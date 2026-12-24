@@ -1,5 +1,8 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
+  "scenarioId": "SR-54-04",
+  "disposition": "expected-contract-failure",
+  "comparison": "same-on-base-and-pr52",
   "name": "New color before settling followed by old color echo",
   "provenance": {
     "kind": "synthetic",
@@ -122,7 +125,8 @@
           "path": "devices.a.getters.Hue",
           "value": 240
         }
-      ]
+      ],
+      "contractId": "SR-54-04-C1"
     }
   ]
 }

@@ -1,5 +1,8 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
+  "scenarioId": "SR-55-02",
+  "disposition": "expected-contract-failure",
+  "comparison": "same-on-base-and-pr52",
   "name": "Off On100 then stale brightness and power flapping",
   "provenance": {
     "kind": "reconstructed",
@@ -139,7 +142,8 @@
           "path": "devices.a.cache.brightness",
           "value": 100
         }
-      ]
+      ],
+      "contractId": "SR-55-02-C1"
     }
   ]
 }

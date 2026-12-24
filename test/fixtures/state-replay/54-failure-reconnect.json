@@ -1,5 +1,8 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
+  "scenarioId": "SR-54-05",
+  "disposition": "characterization-only",
+  "comparison": "same-on-base-and-pr52",
   "name": "Disconnected send fails, reconnect admits external reports",
   "provenance": {
     "kind": "synthetic",

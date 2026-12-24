@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
   "scenarioId": "SR-55-10",
-  "disposition": "expected-contract-failure",
+  "disposition": "passing-contract",
   "comparison": "same-on-base-and-pr52",
-  "name": "In-flight restore callback remains live across simulated reconnect",
+  "name": "In-flight restore completion preserves observed OFF across simulated reconnect",
   "provenance": {
     "kind": "synthetic",
     "source": "https://github.com/dash16/homebridge-cync-app/pull/52#issuecomment-7924274333",
@@ -77,10 +77,11 @@
     {
       "checkpoint": "old-session",
       "path": "devices.a.cache.brightness",
-      "value": 8
+      "value": 0
     }
   ],
-  "expectedFailures": [
+  "expectedFailures": [],
+  "passingContracts": [
     {
       "checkpoint": "old-session",
       "description": "A completion from before a connection interruption must not overwrite newly observed OFF brightness",

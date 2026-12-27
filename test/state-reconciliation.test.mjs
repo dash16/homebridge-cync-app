@@ -93,12 +93,16 @@ test('same-time fixture order reaches the real cache and batching path', async t
 		],
 	};
 	const first = await replay(t, fixture);
-	assert.equal(first.final.sends[0].args[1], 8);
+	assert.equal(first.final.sends[0].args[1], 100);
+	assert.equal(first.final.devices.a.cache.brightness, 8); // held report wins after completion
+	assert.equal(first.final.publications[0].atMs, 50);
 	fixture.events = [
 		{ ...fixture.events[1], order: 0 }, { ...fixture.events[0], order: 1 }, ...fixture.events.slice(2),
 	];
 	const second = await replay(t, fixture);
 	assert.equal(second.final.sends[0].args[1], 100);
+	assert.equal(second.final.devices.a.cache.brightness, 100);
+	assert.equal(second.final.publications[0].atMs, 0); // report preceded accepted intent
 });
 
 test('nested async restoration schedules from power completion through a sparse clock advance', async t => {

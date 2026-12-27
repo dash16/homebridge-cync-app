@@ -9,6 +9,9 @@ import {
 	resolveDeviceType,
 } from './cync-accessory-helpers.js';
 import { getCyncApkDeviceProfile } from './device-capabilities.js';
+import {
+	beginBrightnessOwnership, cancelBrightnessOwnership, finishBrightnessOwnership, requestedBrightness,
+} from './brightness-ownership.js';
 
 function clampNumber(n: number, min: number, max: number): number {
 	return Math.min(max, Math.max(min, n));
@@ -174,6 +177,7 @@ export function configureCyncLightAccessory(
 	} | undefined;
 	function queueLightWrite(kind: 'power' | 'brightness' | 'state'): Promise<void> {
 		const state = { ...ctx.cync! };
+		state.brightness = requestedBrightness(ctx.cync!) ?? state.brightness;
 		const explicitOn = kind === 'power' ? state.on : kind === 'brightness' ? (state.brightness ?? 0) > 0 : undefined;
 		return new Promise<void>((resolve, reject) => {
 			if (pendingWrite) {
@@ -258,6 +262,9 @@ export function configureCyncLightAccessory(
 			}
 
 			const on = value === true || value === 1;
+			if (!on) {
+				cancelBrightnessOwnership(cyncMeta);
+			}
 
 			env.log.info(
 				'Cync: Light On.set -> %s for %s (deviceId=%s)',
@@ -412,6 +419,18 @@ export function configureCyncLightAccessory(
 			}
 
 			pendingPowerOnRestore = undefined;
+			if (brightness === 0) {
+				cancelBrightnessOwnership(cyncMeta);
+			}
+			const ownership = brightness > 0 ? beginBrightnessOwnership(cyncMeta, brightness, observed => {
+				if (service.testCharacteristic(Characteristic.Brightness)) {
+					try {
+						service.updateCharacteristic(Characteristic.Brightness, observed);
+					} catch {
+						env.log.warn('Cync: Held brightness observation could not be published for %s', deviceName);
+					}
+				}
+			}) : undefined;
 
 			// Optimistic cache
 			cyncMeta.brightness = brightness;
@@ -473,6 +492,8 @@ export function configureCyncLightAccessory(
 				throw new env.api.hap.HapStatusError(
 					env.api.hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE,
 				);
+			} finally {
+				finishBrightnessOwnership(cyncMeta, ownership);
 			}
 		});
 	// ----- Hue -----
@@ -518,8 +539,8 @@ export function configureCyncLightAccessory(
 			const saturation =
         typeof cyncMeta.saturation === 'number' ? cyncMeta.saturation : 100;
 
-			const brightness =
-        typeof cyncMeta.brightness === 'number' ? cyncMeta.brightness : 100;
+			const brightness = requestedBrightness(cyncMeta) ??
+				(typeof cyncMeta.brightness === 'number' ? cyncMeta.brightness : 100);
 
 			const rgb = hsvToRgb(hue, saturation, brightness);
 
@@ -621,8 +642,8 @@ export function configureCyncLightAccessory(
 			cyncMeta.saturation = 0;
 			cyncMeta.rgb = { r: 255, g: 255, b: 255 };
 
-			const brightness =
-				typeof cyncMeta.brightness === 'number' ? cyncMeta.brightness : 100;
+			const brightness = requestedBrightness(cyncMeta) ??
+				(typeof cyncMeta.brightness === 'number' ? cyncMeta.brightness : 100);
 
 			cyncMeta.on = brightness > 0;
 			cyncMeta.brightness = brightness;
@@ -699,8 +720,8 @@ export function configureCyncLightAccessory(
 
 			const hue = typeof cyncMeta.hue === 'number' ? cyncMeta.hue : 0;
 
-			const brightness =
-        typeof cyncMeta.brightness === 'number' ? cyncMeta.brightness : 100;
+			const brightness = requestedBrightness(cyncMeta) ??
+				(typeof cyncMeta.brightness === 'number' ? cyncMeta.brightness : 100);
 
 			const rgb = hsvToRgb(hue, saturation, brightness);
 

@@ -84,14 +84,15 @@ Local validation on Node v24.21.0:
 
 | Check | Result |
 | --- | --- |
-| Full `npm test`, including TypeScript build | 243 total: **238 pass, 5 expected TODO failures, 0 unexpected failures**; no skips/cancellations. |
+| Full `npm test`, including TypeScript build | 247 total: **242 pass, 5 expected TODO failures, 0 unexpected failures**; no skips/cancellations. |
 | Explicit TypeScript build / full lint | PASS / PASS, zero lint warnings. |
-| Replay/schema/PR57/existing brightness-power plus ownership suites | 135 total: **130 pass, same 5 expected failures, 0 unexpected failures**. |
+| Replay/schema/PR57/existing brightness-power plus ownership suites | 139 total: **134 pass, same 5 expected failures, 0 unexpected failures**. |
 | New focused ownership replay before / after | 2 pass + 13 fail on main / 15 pass + 0 fail with ownership. |
 | New unit/lifecycle/actual queued-work tests | 9/9 pass. |
+| Follow-up incoming LAN OFF tests | 4/4 pass; no production change. |
 | Queue/retry/delivery/encoders and retained fixtures | Exact-source comparison against main passes; all original versioned fixtures remain unchanged. |
 
-The five TODO failures remain distinct from passing tests and from the 24 new positive ownership tests. Compared with main's 214 passes and five TODOs, this branch has 238 passes and the same five TODOs. No stale post-completion/color contract was silently promoted.
+The five TODO failures remain distinct from passing tests and from the 28 new positive ownership tests. Compared with main's 214 passes and five TODOs, this branch has 242 passes and the same five TODOs. No stale post-completion/color contract was silently promoted.
 
 ## Operator capture plan and rollback
 
@@ -100,3 +101,30 @@ No install, publication, merge or live hardware/account test was performed. For 
 Test connection recovery and verify new external reports synchronize after ownership ends. Do not fault-stall a production queue; ceiling/late-delivery faults belong in the offline harness. In an approved capture, distinguish incoming observed brightness from requested brightness, annotate deliberate external actions separately, redact identifiers and credentials, and verify physical appearance/Home state without assuming packet origin. No incoming report is assigned a synthetic generation.
 
 Rollback is reversion of this focused change or restoration of the previous package with storage retained. Ownership exists only in memory and is invalidated on transport reset or lost on restart; no persistent migration, credential reset, identity deletion or accessory re-pairing is needed.
+
+## Follow-up: incoming LAN OFF during ownership
+
+The review scenario is covered for both Hue and CT in `test/brightness-ownership-lan-off.test.mjs`, using actual setters/LAN handling and controlled transport completion. Both start on at brightness/remembered 40. The following are confirmed software observations on PR58, not conclusions about packet origin or physical power:
+
+| Boundary | Cached On / brightness / remembered | Getters On / Brightness | Outgoing work / plugin publications |
+| --- | --- | --- | --- |
+| Brightness 100 accepted at 0 ms | true / 100 / 100 | true / 100 | No send until existing 50 ms flush; no plugin publication. HAP client input is 100. |
+| Original method pending after 50 ms | true / 100 / 100 | true / 100 | `setBrightness(a, 100, 101, {colorActive:true, rgb:undefined})` pending. |
+| LAN brightness 8 at 100 ms | true / 100 / 100 | true / 100 | Held observation 8; no publication or added send. |
+| LAN OFF at 120 ms | false / 100 / 100 | false / 100 | Publish On=false immediately; original transport remains pending. |
+| Hue 120 or CT 300 accepted at 150 ms | true / 100 / 100 | true / 100 | Existing setter optimistically turns cache on; no On publication. |
+| Appearance batch flush at 200 ms | true / 100 / 100 | true / 100 | Hue sends RGB (0,255,0), brightness 100, type 101; CT sends mired 300, brightness 100, range 153–500, inverted tone, type 101. Both original and appearance methods pending. |
+| Original completion at 300 ms | true / 8 / 8 | true / 8 | Release held observation and publish Brightness=8; no On mutation/publication or extra send. Appearance method still pending. |
+| Appearance completion at 400 ms | true / 8 / 8 | true / 8 | No further mutation or publication; no reclaimed ownership. |
+
+**Decision: observed LAN OFF does not terminate brightness ownership. No production change is warranted for this interaction.** Existing LAN power handling independently sets/publishes On and clears active shows; it does not zero brightness or erase the remembered level. The Brightness getter explicitly returns remembered brightness while off. Thus false / 100 / 100 while the owner is active is consistent with the existing off/remembered semantics. An observed OFF is not an accepted local OFF/zero supersession and cannot be assumed to prove the origin or freshness of the held brightness-8 report. Ending ownership here would let that ambiguous report become command input again before the original accepted operation settles.
+
+The subsequent local Hue/CT request uses positive brightness and already optimistically sets On=true; this behavior predates ownership. Making a LAN OFF veto that later local write would introduce power reconciliation or change color setter behavior. The old brightness completion only releases the held observation. Brightness 8 after completion is explicitly admitted by the limited contract, even with an appearance command outstanding; this change provides no post-completion settling protection.
+
+There is an existing cache/publication distinction: after Hue/CT, the On getter is true but the last HAP On input/publication remains false until another update. These setters update cached On without publishing it, including on main before PR58. The replay asserts both values rather than claiming a synchronized Home UI or physical On confirmation. This is not introduced by ownership; changing it is outside this brightness-only investigation.
+
+Two controls omit the subsequent appearance write: LAN OFF alone, and LAN OFF with brightness zero. In both, On remains false through original completion and later external dimming. OFF alone releases held brightness/remembered 8/8. OFF with zero releases 0/8 and publishes remembered Brightness=8, preserving the prior zero semantics. A later external 25 synchronizes normally while On stays false. No synthetic power command is sent by either control. Local HomeKit OFF/zero continues to cancel ownership and discard older held reports, as tested separately.
+
+All four focused tests pass without changing `src`, the transport, suppression, mode selection or historical fixture assertions. They inspect cached On, brightness, remembered brightness, getters, outgoing arguments and all plugin publications at the boundaries above. General LAN power authority, HAP UI synchronization and physical packet ordering remain separate acceptance questions.
+
+Follow-up validation: full `npm test` (including build) passes with **242 passing tests, the same five expected TODO failures, and zero unexpected failures**; lint passes with zero warnings. Focused replay/schema/PR57/brightness-power/ownership suites pass with **134 passing tests and the same five TODOs**. This includes all four new LAN OFF controls and PR57’s two passing contracts.

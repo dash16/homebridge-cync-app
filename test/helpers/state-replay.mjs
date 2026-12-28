@@ -11,6 +11,7 @@ const root = process.env.CYNC_REPLAY_DIST
 	? pathToFileURL(resolve(process.env.CYNC_REPLAY_DIST) + '/') : new URL('../../dist/', import.meta.url);
 const { configureCyncLightAccessory } = await import(new URL('cync/cync-light-accessory.js', root));
 const { CyncAppPlatform } = await import(new URL('platform.js', root));
+const { TcpClient } = await import(new URL('cync/tcp-client.js', root));
 const clone = value => structuredClone(value);
 const keys = ['On', 'Brightness', 'Hue', 'Saturation', 'ColorTemperature'];
 const microtasks = async () => {
@@ -70,12 +71,15 @@ export async function replay(t, fixture) {
 		send.settledAtMs = now;
 		return Promise.resolve();
 	};
-	const tcpClient = {
+	const tcpClient = Object.assign(new TcpClient(log), {
 		setSwitchState: (id, ...args) => transmit('power', id, args),
 		setBrightness: (id, ...args) => transmit('brightness', id, args),
 		setColor: (id, ...args) => transmit('rgb', id, args),
 		setColorTemperature: (id, ...args) => transmit('ct', id, args),
-	};
+	});
+	// Real disconnect/reset notifications invalidate production ownership. Older
+	// pinned baselines have no observer API and can still run comparison tests.
+	tcpClient.onConnectionInvalidated?.(() => platform.invalidateBrightnessOwners());
 	for (const spec of fixture.devices) {
 		const characteristics = new Map();
 		const service = {
@@ -166,6 +170,9 @@ export async function replay(t, fixture) {
 				}
 			} else if (event.kind === 'disconnect' || event.kind === 'reconnect') {
 				connected = event.kind === 'reconnect';
+				if (!connected) {
+					await tcpClient.disconnect();
+				}
 				lifecycle.push({ atMs: now, kind: event.kind });
 				// Deliberately retain in-flight completions for stale-callback races.
 				// This is a transport-boundary simulation, not the TCP recovery implementation.

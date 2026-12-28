@@ -1,3 +1,4 @@
+import { observeBrightness, invalidateBrightnessOwnership } from './cync/brightness-ownership.js';
 import { platformResourceScope, XlinkIdentityError } from './cync/xlink-resource.js';
 // src/platform.ts
 import type {
@@ -507,6 +508,15 @@ export class CyncAppPlatform implements DynamicPlatformPlugin {
 		}, PERIODIC_MESH_REFRESH_INTERVAL_MS);
 	}
 
+	private invalidateBrightnessOwners(): void {
+		for (const accessory of this.deviceIdToAccessory.values()) {
+			const meta = (accessory.context as CyncAccessoryContext).cync;
+			if (meta) {
+				invalidateBrightnessOwnership(meta);
+			}
+		}
+	}
+
 	private handleLanUpdate(update: LanDeviceUpdate): void {
 		// Parsed LAN frames may look like:
 		// { controllerId: number, deviceId?: string, on: boolean, level: number, brightnessPct?: number }
@@ -605,53 +615,19 @@ export class CyncAppPlatform implements DynamicPlatformPlugin {
 			}
 		}
 
-		// ----- Brightness -----
+		// Brightness observations remain separate from accepted local intent while owned.
 		if (lightService) {
-			let brightnessPct: number | undefined;
-			let lastNonZeroBrightnessPct: number | undefined;
-
+			const brightness = observeBrightness(ctx.cync, update);
 			if (typeof update.brightnessPct === 'number' && Number.isFinite(update.brightnessPct)) {
-				brightnessPct = Math.max(0, Math.min(100, Math.round(update.brightnessPct)));
-			}
-			if (
-				typeof update.lastNonZeroBrightnessPct === 'number' &&
-				Number.isFinite(update.lastNonZeroBrightnessPct)
-			) {
-				lastNonZeroBrightnessPct = Math.max(
-					1,
-					Math.min(100, Math.round(update.lastNonZeroBrightnessPct)),
-				);
-			}
-
-			if (lastNonZeroBrightnessPct !== undefined) {
-				ctx.cync.lastNonZeroBrightness = lastNonZeroBrightnessPct;
-			}
-
-			if (brightnessPct !== undefined) {
-				ctx.cync.brightness = brightnessPct;
-				if (brightnessPct > 0) {
-					ctx.cync.lastNonZeroBrightness = brightnessPct;
-				}
-
 				this.log.debug(
 					'Cync: LAN update -> %s brightness=%d (deviceId=%s)',
 					accessory.displayName,
-					brightnessPct,
+					Math.max(0, Math.min(100, Math.round(update.brightnessPct))),
 					update.deviceId,
 				);
-
-				if (lightService.testCharacteristic(Characteristic.Brightness)) {
-					const homeKitBrightness =
-						brightnessPct > 0
-							? brightnessPct
-							: ctx.cync.lastNonZeroBrightness;
-					if (typeof homeKitBrightness === 'number') {
-						lightService.updateCharacteristic(
-							Characteristic.Brightness,
-							homeKitBrightness,
-						);
-					}
-				}
+			}
+			if (brightness !== undefined && lightService.testCharacteristic(Characteristic.Brightness)) {
+				lightService.updateCharacteristic(Characteristic.Brightness, brightness);
 			}
 		}
 		// ----- Color (Hue/Sat) -----
@@ -770,6 +746,7 @@ export class CyncAppPlatform implements DynamicPlatformPlugin {
 		);
 
 		this.tcpClient = tcpClient;
+		this.tcpClient.onConnectionInvalidated(() => this.invalidateBrightnessOwners());
 
 		// Bridge LAN updates into Homebridge (directly from TcpClient)
 		this.tcpClient.onLanDeviceUpdate((update) => {

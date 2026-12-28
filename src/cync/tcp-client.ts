@@ -187,6 +187,7 @@ export class TcpClient {
 	}
 
 	private resetCommandSessionState(reason: string): void {
+		this.notifyConnectionInvalidated();
 		const pendingCount = this.pendingPowerCommands.size;
 
 		for (const pending of this.pendingPowerCommands.values()) {
@@ -261,6 +262,25 @@ export class TcpClient {
 	}>();
 	public onLanDeviceUpdate(listener: LanDeviceUpdateListener): void {
 		this.lanDeviceUpdateListeners.push(listener);
+	}
+
+	private readonly connectionInvalidationListeners = new Set<() => void>();
+
+	public onConnectionInvalidated(listener: () => void): () => void {
+		this.connectionInvalidationListeners.add(listener);
+		return () => {
+			this.connectionInvalidationListeners.delete(listener);
+		};
+	}
+
+	private notifyConnectionInvalidated(): void {
+		for (const listener of [...this.connectionInvalidationListeners]) {
+			try {
+				listener();
+			} catch {
+				this.log.warn('[Cync TCP] Connection invalidation observer failed.');
+			}
+		}
 	}
 	private emitLanDeviceUpdate(update: LanDeviceUpdate): void {
 		for (const listener of this.lanDeviceUpdateListeners) {
@@ -2317,6 +2337,7 @@ export class TcpClient {
 				return;
 			}
 			this.log.error('[Cync TCP] Cloud transport error.');
+			this.notifyConnectionInvalidated();
 			this.authenticated = false; this.settleAuthentication(false); socket.destroy();
 		});
 	}

@@ -35,7 +35,15 @@ for (const event of ['close', 'error', 'disconnect', 'reset']) {
 		const platform = Object.create(CyncAppPlatform.prototype);
 		platform.deviceIdToAccessory = new Map([['a', { context: { cync: meta } }]]);
 		const client = new TcpClient(silent);
-		const originalQueue = client.commandChain;
+		let release;
+		const gate = new Promise(resolve => {
+			release = resolve;
+		});
+		const blocked = client.enqueueCommand('a', () => gate);
+		await drain();
+		const originalQueues = client.commandChains;
+		const originalTail = originalQueues.get('a');
+		assert.ok(originalTail);
 		client.onConnectionInvalidated(() => {
 			throw new Error('synthetic observer failure');
 		});
@@ -54,7 +62,12 @@ for (const event of ['close', 'error', 'disconnect', 'reset']) {
 		assert.equal(meta.brightness, 8);
 		assert.equal(requestedBrightness(meta), undefined);
 		assert.deepEqual(publications, [8]);
-		assert.equal(client.commandChain, originalQueue);
+		assert.equal(client.commandChains, originalQueues);
+		assert.equal(client.commandChains.get('a'), originalTail);
+		release();
+		await blocked;
+		await drain();
+		assert.equal(client.commandChains.size, 0);
 		await client.disconnect();
 	});
 }
@@ -86,7 +99,7 @@ test('expiry does not cancel queued TCP work; actual late delivery and completio
 	const gate = new Promise(resolve => {
 		release = resolve;
 	});
-	const head = client.enqueueCommand(() => gate);
+	const head = client.enqueueCommand('a', () => gate);
 	const meta = { brightness: 40, lastNonZeroBrightness: 40 };
 	const old = beginBrightnessOwnership(meta, 100, () => {});
 	meta.brightness = 100; meta.lastNonZeroBrightness = 100;

@@ -13,7 +13,8 @@ const inventory = await Promise.all(files.map(async file => ({
 const baselines = new Map(), contracts = new Map(), passingContracts = new Map();
 const expectedContractIds = ['SR-54-01-C1', 'SR-54-04-C1', 'SR-55-02-C1', 'SR-55-05-C1', 'SR-55-05-C2'];
 const promotedContractIds = ['SR-55-04-C1', 'SR-55-10-C1'];
-const revision = process.env.CYNC_REPLAY_REVISION ?? 'base';
+// This branch includes PR52; keep the explicit base profile for historical comparisons.
+const revision = process.env.CYNC_REPLAY_REVISION ?? 'pr52';
 assert.ok(['base', 'pr52'].includes(revision), 'unknown revision expectation');
 
 for (const { fixture } of inventory) {

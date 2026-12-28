@@ -15,8 +15,8 @@ const fixture = (events, ids = ['a']) => ({
 });
 const sentBrightness = send => send.kind === 'rgb' ? send.args[1] : send.kind === 'ct' ? send.args[0].brightnessPct : send.args[0];
 
-for (const [characteristic, value, mode] of [['Hue', 120, true], ['Saturation', 50, true], ['ColorTemperature', 300, false]]) {
-	test(`brightness owner protects pre-flush ${characteristic} calculation`, async t => {
+for (const [characteristic, value, mode] of [['Hue', 120, true], ['Saturation', 50, true], ['Saturation', 0, false], ['ColorTemperature', 300, false]]) {
+	test(`brightness owner protects pre-flush ${characteristic}=${value} calculation`, async t => {
 		const { checkpoints, final } = await replay(t, fixture([
 			write(0, 'Brightness', 100), lan(10, 8), write(20, characteristic, value), checkpoint(49, 'batch'),
 			checkpoint(60, 'active'), settle(100, 0), checkpoint(101, 'terminal'),
@@ -29,7 +29,7 @@ for (const [characteristic, value, mode] of [['Hue', 120, true], ['Saturation', 
 		assert.equal(final.devices.a.cache.brightness, 8);
 		assert.equal(final.publications[0].atMs, 100);
 	});
-	test(`brightness owner protects in-flight ${characteristic}; external authority returns immediately`, async t => {
+	test(`brightness owner protects in-flight ${characteristic}=${value}; external authority returns immediately`, async t => {
 		const { checkpoints, final } = await replay(t, fixture([
 			write(0, 'Brightness', 100), lan(100, 8), write(150, characteristic, value), checkpoint(201, 'active'),
 			settle(300, 0), checkpoint(301, 'released'), lan(350, 25), settle(400, 1), checkpoint(401, 'done'),
@@ -157,4 +157,42 @@ test('old acceptance deadline cannot expire a newer accepted brightness request'
 	assert.equal(checkpoints['before-new'].devices.a.cache.brightness, 60);
 	assert.equal(checkpoints['new-expiry'].devices.a.cache.brightness, 8);
 	assert.equal(final.devices.a.cache.brightness, 8);
+});
+
+for (const terminal of ['resolve', 'reject']) {
+	test(`issue 47 white/color batches preserve replacement ownership through old ${terminal}`, async t => {
+		const { checkpoints: c, final } = await replay(t, fixture([
+			write(0, 'Brightness', 100), lan(75, 8), write(100, 'Brightness', 60),
+			write(110, 'Saturation', 0), write(120, 'Hue', 120), checkpoint(151, 'white'),
+			settle(200, 0, terminal), lan(210, 25), checkpoint(211, 'replacement'),
+			write(220, 'Saturation', 100), write(230, 'Hue', 240), checkpoint(271, 'color'),
+			settle(300, 1), checkpoint(301, 'released'), settle(350, 2), checkpoint(351, 'done'),
+		]));
+		assert.equal(c.white.sends[1].kind, 'ct');
+		assert.equal(c.white.sends[1].args[0].mired, 370);
+		assert.equal(sentBrightness(c.white.sends[1]), 60);
+		assert.equal(c.replacement.devices.a.cache.brightness, 60);
+		assert.equal(c.color.sends[2].kind, 'rgb');
+		assert.deepEqual(c.color.sends[2].args[0], { r: 0, g: 0, b: 153 });
+		assert.equal(sentBrightness(c.color.sends[2]), 60);
+		assert.equal(c.released.devices.a.cache.brightness, 25);
+		assert.equal(final.devices.a.cache.brightness, 25);
+		assert.equal(final.sends.length, 3);
+		assert.equal(final.operations[0].status, terminal === 'resolve' ? 'resolved' : 'rejected');
+	});
+}
+
+test('issue 47 explicit OFF with white discards held brightness through late completion', async t => {
+	const { checkpoints: c, final } = await replay(t, fixture([
+		write(0, 'Brightness', 100), lan(75, 8), write(100, 'On', false),
+		write(110, 'Saturation', 0), write(120, 'Hue', 0), checkpoint(151, 'off'),
+		settle(200, 0), checkpoint(201, 'old-complete'), settle(250, 1), checkpoint(251, 'done'),
+	]));
+	assert.equal(c.off.sends[1].kind, 'ct');
+	assert.equal(sentBrightness(c.off.sends[1]), 0);
+	for (const snapshot of [c.off, c['old-complete'], final]) {
+		assert.equal(snapshot.devices.a.cache.on, false);
+		assert.equal(snapshot.devices.a.cache.brightness, 0);
+		assert.equal(snapshot.devices.a.cache.lastNonZeroBrightness, 100);
+	}
 });

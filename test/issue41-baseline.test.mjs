@@ -290,7 +290,7 @@ for (const sequence of [
 	});
 }
 
-for (const [cached, expected] of [[300, 300], [NaN, 370], [900, 500]]) {
+for (const [cached, expected] of [[300, 300], [NaN, 370], [900, 500], [1, 153]]) {
 	test(`issue 47 saturation alone restores bounded white temperature ${cached}`, async t => {
 		t.mock.timers.enable({ apis: ['setTimeout'] });
 		const h = light({ deviceType: 101, state: { on: true, brightness: 65,
@@ -325,4 +325,20 @@ test('issue 47 does not invent CT support for unknown devices', async t => {
 	t.mock.timers.tick(50);
 	await pending;
 	assert.deepEqual(calls, [{ r: 255, g: 255, b: 255 }]);
+});
+
+test('issue 47 saturation one retains RGB on a CT-capable bulb', async t => {
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	const calls = [];
+	const h = light({ deviceType: 101, state: { on: true, brightness: 100, saturation: 0,
+		colorActive: false, colorTemperature: 300 }, client: {
+		setColor: async (_, rgb, brightness) => calls.push({ rgb, brightness }),
+		setColorTemperature: async () => assert.fail('only saturation zero selects white'),
+	} });
+	const pending = h.set('Saturation', 1);
+	t.mock.timers.tick(50);
+	await pending;
+	assert.equal(calls.length, 1);
+	assert.equal(calls[0].brightness, 100);
+	assert.equal(h.context.cync.colorActive, true);
 });
